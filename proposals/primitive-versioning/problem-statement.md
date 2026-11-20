@@ -4,14 +4,48 @@
 - **Author:** [@kurtisvg](https://github.com/kurtisvg)
 
 MCP services update their tools, prompts, and resources while clients still use
-earlier definitions. Requests identify a primitive by name or URI, but carry no
-standard reference to the definition the client used to prepare them. As a
-result, servers cannot reliably distinguish an outdated definition from a bad
-call, and refreshing does not always resolve the mismatch.
+earlier definitions.  As a result, servers cannot reliably tell from a request whether the client used the
+current definition, and refreshing does not reliably resolve the mismatch.
 
 ## Problem
 
-### Three rollout scenarios
+### Changes beyond argument validation
+
+Tool metadata, descriptions and arguments can change without causing schema 
+validation errors, meaning that Servers cannot detect unintended calls and
+intent mismatches from request arguments alone:
+
+- **Behaviour and description changes:** Suppose `combine(a, b)` changes from
+  returning `a + b` to returning `a - b` with the same schema. A client calling
+  `combine(10, 4)` from the cached definition expects `14`, passes validation,
+  and receives `6`. 
+- **Metadata-only changes:** The tool `charge(amount)` adds a confirmation dialog
+  in `_meta.ui` (or updates tool annotations) without changing its input or
+  output schema. A client using the cached definition calls `charge(50)` without
+  rendering the dialog; the server charges `$50.00` and cannot tell the dialog
+  was skipped.
+- **Tool relationships:** A change to one tool can silently affect how other
+  tools are called. Suppose `get_price(item)` still returns dollars (`5`), while
+  `charge(amount)` changes from dollars to cents. Both calls validate, yet
+  passing `5` from `get_price` into `charge` charges `$0.05` instead of `$5.00`.
+  Untyped tool results that change meaning can similarly break downstream calls.
+
+Changes to a tool's `outputSchema` or advertised formats can likewise break
+clients after the operation has already run: the request passes input
+validation, the server executes the tool, and the returned `structuredContent`
+no longer matches the schema the client expects.
+
+Names affect lookup independently of argument shape. A rename is a removal and
+an addition from the client's perspective unless the old name remains supported.
+A tool can also be removed without a replacement, leaving the client unable to
+complete its plan. The same applies to prompt names and resource URIs.
+
+Not every change is breaking. An optional argument with a compatible default may
+leave existing calls unaffected. In a catalog with thousands of entries,
+refreshing the whole list after one unrelated change can be expensive even when
+the pending operation is unaffected.
+
+### Rollout scenarios
 
 | Change                                        | What the client discovered                                    | What goes wrong                                                                                                                                                      |
 | --------------------------------------------- | ------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -43,27 +77,17 @@ required, but cannot reliably tell whether the client used the earlier
 definition or simply omitted the argument. Refreshing can return A's old
 definition again, so retrying against B fails for the same reason.
 
+Phased expand-and-contract rollouts—where servers accept both old and new
+argument shapes before advertising the change—can avoid schema validation errors
+during multi-instance deploys without requiring definition-aware load balancers.
+However, they do not prevent silent semantic or metadata drift, and they do not
+cover single-server deployments that replace a version in place or clients
+operating on stale cached lists across sessions.
+
 For a tool replaced by several others, even a successful refresh does not repair
 the original call. The client must plan the new workflow and pass results
 between calls. Identifying a mismatch does not explain how to translate the old
 operation into the new sequence.
-
-### Changes beyond argument validation
-
-Some changes cause no validation error. If a tool's `delay` changes from seconds
-to milliseconds, with an updated description, the old arguments still validate
-but produce an unintended result. Changes to output schemas or advertised
-formats can likewise leave clients unable to use a result as expected.
-
-Names affect lookup independently of argument shape. A rename is a removal and
-an addition from the client's perspective unless the old name remains supported.
-A tool can also be removed without a replacement, leaving the client unable to
-complete its plan. The same applies to prompt names and resource URIs.
-
-Not every change is breaking. An optional argument with a compatible default may
-leave existing calls unaffected. In a catalog with thousands of entries,
-refreshing the whole list after one unrelated change can be expensive even when
-the pending operation is unaffected.
 
 ### Prompts and resource templates
 
@@ -88,7 +112,7 @@ definition versioning interact with manifests that identify referenced content?
 
 A tool may start requiring elicitation. Definitions can also differ between
 discovery and execution because of authorization, capabilities, protocol
-version, or project configuration. For example, discovery may use project-scoped
+version, language, or project configuration. For example, discovery may use project-scoped
 definitions that omit `project_id`, while execution uses an unscoped
 configuration that requires it.
 
@@ -115,7 +139,9 @@ call whose meaning has changed.
 ### Why caching alone is not enough
 
 TTLs are freshness hints, and notifications cannot prevent a change between
-discovery and use. Even refreshing before every call cannot ensure the next
+discovery and use. To reduce startup latency, clients also persist discovered
+tool lists across sessions and invoke tools optimistically without re-fetching
+or re-checking `ttlMs`. Even refreshing before every call cannot ensure the next
 instance supports the returned definition. See the [caching
 specification](https://modelcontextprotocol.io/specification/2026-07-28/server/utilities/caching).
 
