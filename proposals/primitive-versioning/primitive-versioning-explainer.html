@@ -430,7 +430,7 @@ var SCENARIOS=[
     {m:LIST(3,S4adefs.v1,{via:'A'},1),s:{noteA:'Served both lists: v1.'},c:{note:'Refreshed: still v1.'},cap:'Refresh hits Pod A: v1 again.'},
     {m:[M('r','tools/call charge(50)',callReq(4,'charge',{amount:50}),{via:'B'}),M('l','result · isError: true · missing currency',callRes(4,'Input validation error: missing required property "currency"',null,true),{via:'B',tone:'bad',hl:['isError','currency']})],c:{note:'<b class="bad">Same error.</b>'},cap:'Retry hits Pod B: same error. Never converges.'}
   ]},
-  { key:'phased', label:'Phased expand-and-contract', defs:S4bdefs,
+  { key:'phased', label:'Schema-compatible deploy', defs:S4bdefs,
     view:{v1:{tools:[T('charge','(amount)','amount is in dollars.')]},v2:{tools:[T('charge','(amount, currency?)','amount is in cents. currency is optional.',1,'currency?')]}},
     expect:['$0.50','$50.00','Pod B'],
     out:[PASS,{k:'Client expected',v:'charge $50.00'},{k:'Server actually did',v:'charged $0.50'}], steps:[
@@ -585,8 +585,8 @@ var THESIS=[
 var DESIGN=[
   ['Schema validation alone cannot detect drift; callers need a way to identify which definition they read.'],
   ['TTL metadata is advisory; servers cannot assume clients re-fetch <code>tools/list</code> across sessions before invoking a cached tool.'],
-  ['Definition identity needs to cover metadata such as <code>_meta</code> and annotations, not just input and output schemas.'],
-  ['Refreshing the client cache is not enough on its own; a call’s reference has to reflect the definition used when the call was built.'],
+  ['Definition identity needs to cover metadata (such as <code>_meta</code> and annotations) and <code>outputSchema</code>, not just input validation.'],
+  ['Refreshing the client cache is not enough on its own; a call’s reference has to reflect the definition used when the call was built—including for multi-step workflows and long-running tasks that span a deploy.'],
   ['A change to one tool can silently affect how other tools are called, which matters when deciding between per-tool and collection-level invalidation.'],
   ['Without affinity or a definition reference on the call, refreshing <code>tools/list</code> across mixed pods does not guarantee convergence.',
    'Backward-compatible schemas avoid validation errors during a rolling deploy, but do not prevent semantic drift across pods.'],
@@ -697,9 +697,9 @@ function render(animate){
   var o=f.out,bad=o[0].t==='fail';
   $('verdict').className='verdict'+(last?'':' pending');
   $('verdict').innerHTML=
-    '<div class="vside cl"><div class="vk">'+esc(o[1].k)+'</div><div class="vv'+(o[1].v.length>16?' long':'')+'">'+(last?esc(o[1].v):'?')+'</div></div>'+
+    '<div class="vside cl"><div class="vk">'+esc(o[1].k)+'</div><div class="vv'+(last&&o[1].v.length>16?' long':'')+'">'+(last?esc(o[1].v):'?')+'</div></div>'+
     '<div class="vmid"><div class="vk">Same request</div><div class="req">'+esc(reqOf(f))+'</div><div class="vs'+(bad&&last?' bad':'')+'">'+(last?'Validation '+esc(o[0].v.replace(' · ',', ')):'Outcome at step '+n)+'</div></div>'+
-    '<div class="vside sv"><div class="vk">'+esc(o[2].k)+'</div><div class="vv'+(o[2].v.length>16?' long':'')+'">'+(last?esc(o[2].v):'?')+'</div></div>';
+    '<div class="vside sv"><div class="vk">'+esc(o[2].k)+'</div><div class="vv'+(last&&o[2].v.length>16?' long':'')+'">'+(last?esc(o[2].v):'?')+'</div></div>';
 
   // client
   var has=!!x.c.cache,cv=x.c.cache||'v1';
