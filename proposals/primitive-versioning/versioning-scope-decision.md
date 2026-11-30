@@ -16,6 +16,12 @@ removals. Clients treat tags as opaque values. Collection-only tags need server
 history or mappings to identify changes to individual primitives. Primitive
 tags add discovery data and client bookkeeping. Field layout remains open.
 
+The server's `Implementation.version` (`serverInfo`) cannot serve this role: it
+is optional diagnostic metadata for the server software, not a record of
+advertised definitions. Definitions can change dynamically, per caller, or
+behind a gateway without a server release, while unrelated code releases change
+the software version without changing any definitions.
+
 ## What a match means
 
 Tags are compared for the same service and primitive or collection, in the
