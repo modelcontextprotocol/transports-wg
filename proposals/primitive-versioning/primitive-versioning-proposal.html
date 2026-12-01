@@ -849,9 +849,9 @@ details.wire-details summary::-webkit-details-marker { display: none; }
           </p>
         </div>
         <div class="hairline-col">
-          <h3>Refreshing isn&rsquo;t atomic</h3>
+          <h3>Notifications miss rollouts and still race</h3>
           <p>
-            Receiving <code>notifications/<wbr>tools/<wbr>list_changed</code> immediately invalidates the cached tools list, but a change can still occur after the next lookup &mdash; or between <code>tools/list</code> and <code>tools/call</code> across a deploy or load balancer.
+            <code>subscriptions/<wbr>listen</code> is a long-held stream pinned to one replica and drained last during a rolling deploy, while <code>tools/call</code> already hits new pods &mdash; and reconnecting carries no prior state. Even when <code>list_changed</code> arrives, definitions can still change between lookup and call.
           </p>
         </div>
         <div class="hairline-col">
@@ -964,6 +964,10 @@ details.wire-details summary::-webkit-details-marker { display: none; }
           <p class="outcome-meta">gradual adoption · enforcement policy open</p>
         </div>
       </div>
+
+      <p class="drift-footnote">
+        <strong>Stateless subscription catch-up too:</strong> Sending known tags when opening <code>subscriptions/<wbr>listen</code> (at startup or after a rolling-deploy drain) also lets any stateless replica compare tags immediately and emit <code>list_changed</code> without session history &mdash; complementing call-time checks while an older stream is still draining.
+      </p>
 
       <details class="wire-details">
         <summary>+ Show illustrative wire JSON excerpts</summary>
@@ -1635,7 +1639,7 @@ details.wire-details summary::-webkit-details-marker { display: none; }
       {
         heading: '2. Rolling deploy behind a load balancer',
         svg: renderRollingLbSvg(t),
-        howItHappens: '<code>tools/list</code> lands on Pod A (<code>v1</code>), and the subsequent <code>tools/call</code> routes to Pod B (<code>v2</code>) behind the same MCP endpoint.',
+        howItHappens: '<code>tools/list</code> lands on Pod A (<code>v1</code>), and the subsequent <code>tools/call</code> routes to Pod B (<code>v2</code>) behind the same MCP endpoint &mdash; while any open <code>subscriptions/<wbr>listen</code> stream stays pinned to Pod A until connection drain.',
         whyHard: t.rollingWhyHard
       },
       {
