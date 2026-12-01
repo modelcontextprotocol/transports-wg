@@ -139,10 +139,15 @@ call whose meaning has changed.
 ### Why caching alone is not enough
 
 TTLs are freshness hints, and notifications cannot prevent a change between
-discovery and use. To reduce startup latency, clients also persist discovered
-tool lists across sessions and invoke tools optimistically without re-fetching
-or re-checking `ttlMs`. Even refreshing before every call cannot ensure the next
-instance supports the returned definition. See the [caching
+discovery and use. Over Streamable HTTP,
+[`subscriptions/listen`](https://modelcontextprotocol.io/specification/2026-07-28/basic/patterns/subscriptions)
+is a long-lived stream pinned to one instance—often the last connection drained
+during a rolling deployment while new calls already reach updated instances—and
+re-establishing a stream carries no prior definition state. To reduce startup
+latency, clients also persist discovered tool lists across sessions and invoke
+tools optimistically without re-fetching or re-checking `ttlMs`. Even refreshing
+before every call cannot ensure the next instance supports the returned
+definition. See the [caching
 specification](https://modelcontextprotocol.io/specification/2026-07-28/server/utilities/caching).
 
 Prepared work can also outlive the client's own cache. An agent may build a call
