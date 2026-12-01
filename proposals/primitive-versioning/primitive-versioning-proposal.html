@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Why MCP needs primitive versioning</title>
+<title>MCP primitive versioning proposal</title>
 <link rel="icon" href="data:,">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -571,12 +571,199 @@ h3 {
     animation-duration: 0.01ms !important;
   }
 }
+
+/* Proposed solution & At scale tabs */
+.sol-lead { max-width: 68ch; margin: 0 0 22px; }
+.sol-lead p { margin: 0 0 10px; color: var(--ink-secondary); }
+.sol-lead p:last-child { margin-bottom: 0; color: var(--ink); font-weight: 500; }
+
+.sol-block { padding: 20px 0 0; border-top: 1px solid var(--rule); }
+.sol-block-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 20px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+.sol-block-head h2 {
+  margin: 0;
+  font-size: var(--text-lg);
+  font-weight: 600;
+  line-height: 1.3;
+  letter-spacing: -0.015em;
+}
+.sol-intro { margin: 0 0 16px; max-width: 70ch; color: var(--ink-secondary); }
+
+.sol-diagram-wrap {
+  width: 100%;
+  overflow-x: auto;
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  background: var(--surface);
+  padding: 14px 16px;
+}
+.sol-diagram-wrap svg { display: block; width: 100%; min-width: 820px; height: auto; }
+
+.outcomes-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  border-top: 1px solid var(--rule);
+  border-bottom: 1px solid var(--rule);
+  margin-top: 18px;
+}
+.outcome-col { padding: 16px 18px; }
+.outcome-col + .outcome-col { border-left: 1px solid var(--rule); }
+.outcome-col:first-child { padding-left: 0; }
+.outcome-col:last-child { padding-right: 0; }
+.outcome-col h3 {
+  margin: 0 0 6px;
+  font-size: var(--text-body);
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.dot { width: 8px; height: 8px; border-radius: 50%; flex: none; }
+.dot-ok { background: var(--ok); }
+.dot-warn { background: var(--warn); }
+.dot-mute { background: var(--mute); }
+.outcome-col p { margin: 0 0 8px; font-size: var(--text-sm); color: var(--ink-secondary); }
+.outcome-col p:last-child { margin-bottom: 0; }
+.outcome-meta { font-family: var(--mono); font-size: 12px; color: var(--mute); }
+
+.catalog-stage {
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  background: var(--surface);
+  padding: 16px 18px;
+}
+.catalog-summary {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px 20px;
+  flex-wrap: wrap;
+  margin-bottom: 14px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--rule);
+}
+.blast-stat { font-size: var(--text-body); font-weight: 600; }
+.blast-stat.is-warn { color: var(--warn); }
+.blast-stat.is-ok { color: var(--ok); }
+.legend-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+  font-size: var(--text-sm);
+  color: var(--mute);
+}
+.legend-item { display: inline-flex; align-items: center; gap: 6px; }
+.swatch { width: 11px; height: 11px; border-radius: 2px; border: 1px solid; display: inline-block; }
+.sw-ok { background: #F0FDF4; border-color: #86EFAC; }
+.sw-warn { background: var(--warn-tint); border-color: #FCD34D; }
+.sw-bad { background: var(--bad-tint); border-color: #F87171; }
+
+.groups-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+.tool-group {
+  background: var(--bg);
+  border: 1px solid var(--rule);
+  border-radius: 5px;
+  padding: 10px 12px;
+}
+.tool-group.has-change { border-color: #FECACA; }
+.tool-group.all-stale { border-color: #FDE68A; }
+.group-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.group-name { font-size: var(--text-sm); font-weight: 600; color: var(--ink); }
+.group-count { font: 500 12px var(--mono); color: var(--mute); font-variant-numeric: tabular-nums; }
+.tile-row { display: flex; flex-wrap: wrap; gap: 4px; }
+.tile {
+  height: 20px;
+  min-width: 24px;
+  padding: 0 5px;
+  border-radius: 3px;
+  border: 1px solid;
+  font: 500 11px/18px var(--mono);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: background 160ms ease-out, border-color 160ms ease-out, color 160ms ease-out;
+}
+.tile.t-ok { background: #F0FDF4; border-color: #86EFAC; color: #166534; }
+.tile.t-warn { background: var(--warn-tint); border-color: #FCD34D; color: #92400E; }
+.tile.t-bad { background: var(--bad-tint); border-color: #F87171; color: #991B1B; font-weight: 600; }
+.tile.t-named { padding: 0 6px; }
+
+.tradeoff-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  border-top: 1px solid var(--rule);
+  border-bottom: 1px solid var(--rule);
+  margin-top: 18px;
+}
+.tradeoff-col { padding: 16px 20px; }
+.tradeoff-col + .tradeoff-col { border-left: 1px solid var(--rule); }
+.tradeoff-col:first-child { padding-left: 0; }
+.tradeoff-col:last-child { padding-right: 0; }
+.tradeoff-col h3 { margin: 0 0 6px; font-size: var(--text-body); font-weight: 600; }
+.tradeoff-col p { margin: 0 0 8px; font-size: var(--text-sm); color: var(--ink-secondary); }
+.tradeoff-col p:last-child { margin-bottom: 0; }
+
+details.wire-details { margin-top: 18px; border-top: 1px solid var(--rule); padding-top: 14px; }
+details.wire-details summary {
+  font-size: var(--text-sm);
+  font-weight: 500;
+  color: var(--accent);
+  cursor: pointer;
+  list-style: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+details.wire-details summary::-webkit-details-marker { display: none; }
+.wire-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  margin-top: 12px;
+}
+.wire-pane h4 { margin: 0 0 6px; font-size: var(--text-sm); font-weight: 600; color: var(--ink-secondary); }
+.wire-pane pre {
+  margin: 0;
+  padding: 11px 13px;
+  background: var(--surface);
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  font-size: 12px;
+  line-height: 1.5;
+  overflow-x: auto;
+  color: var(--ink);
+}
+.wire-pane pre .hl { background: var(--warn-tint); color: var(--warn); font-weight: 500; }
+
+@media (max-width: 860px) {
+  .outcomes-grid, .groups-grid, .tradeoff-grid, .wire-grid { grid-template-columns: 1fr; }
+  .outcome-col, .tradeoff-col { padding: 14px 0; }
+  .outcome-col + .outcome-col, .tradeoff-col + .tradeoff-col { border-left: 0; border-top: 1px solid var(--rule); }
+}
+
 </style>
 </head>
 <body>
 <div class="page">
   <header class="masthead">
-    <h1>Why MCP needs primitive versioning</h1>
+    <h1>MCP primitive versioning proposal</h1>
     <div class="control-pair">
       <span class="control-label" id="example-label">Hypothetical example</span>
       <div class="segmented" role="radiogroup" aria-labelledby="example-label">
@@ -590,6 +777,8 @@ h3 {
   <nav class="tabbar" role="tablist" aria-label="Primitive versioning problem views">
     <button type="button" role="tab" id="tab-btn-problem" aria-controls="panel-problem" aria-selected="true" data-tab="problem">The core problem</button>
     <button type="button" role="tab" id="tab-btn-topologies" aria-controls="panel-topologies" aria-selected="false" data-tab="topologies">Where mismatches happen</button>
+    <button type="button" role="tab" id="tab-btn-solution" aria-controls="panel-solution" aria-selected="false" data-tab="solution">Proposed solution</button>
+    <button type="button" role="tab" id="tab-btn-scale" aria-controls="panel-scale" aria-selected="false" data-tab="scale">At scale: per-tool tags</button>
   </nav>
 
   <!-- TAB 1: THE CORE PROBLEM -->
@@ -715,7 +904,7 @@ h3 {
         <strong>Beyond tools:</strong> The same gap affects <code>prompts</code> (arguments added while a user fills out a form), <code>resource</code> URI templates, and <code>skills/list</code> (Skills extension) &mdash; where a skill definition can change across reads separately from referenced files already checked via manifest digests.
       </p>
       <p class="guardrail-note">
-        <strong>Scope &amp; wire design:</strong> This page covers the core problem statement (<a href="problem-statement.md"><code>problem-statement.md</code></a>). For how collection tags and per-primitive tags compare once identifiers are introduced, see <a href="versioning-scope-explainer.html">MCP versioning scope: why tags, and how fine?</a>.
+        <strong>Scope &amp; wire design:</strong> This page covers the core problem statement (<a href="problem-statement.md"><code>problem-statement.md</code></a>). See the <strong>Proposed solution</strong> and <strong>At scale: per-tool tags</strong> tabs above for how list tags and per-tool tags address these requirements (see also <a href="versioning-scope-decision.md"><code>versioning-scope-decision.md</code></a>).
       </p>
     </footer>
   </section>
@@ -732,6 +921,121 @@ h3 {
       <p>
         <strong>Takeaway:</strong> Phased expand-and-contract schemas help with argument shape during rollouts, but cannot expose silent unit drift or calls prepared from stale startup caches. A definition reference could expose that the call was prepared before the confirmation UI was added. It would not prove that the client displayed the dialog. Because MCP is a transport-agnostic RPC protocol (including <code>stdio</code> without HTTP headers), traditional HTTP mechanisms like <code>ETag</code> and <code>If-Match</code> are not a direct fit: they describe a single HTTP resource representation rather than the tool or catalog definitions an RPC call depends on.
       </p>
+    </div>
+  </section>
+
+  <!-- TAB 3: PROPOSED SOLUTION (LIST TAGS & COMPATIBILITY) -->
+  <section class="tabpanel" id="panel-solution" role="tabpanel" aria-labelledby="tab-btn-solution" hidden>
+    <div class="sol-lead">
+      <p>
+        Add an opaque <code>tag</code> to cacheable list responses (such as <code>tools/list</code>) alongside <code>ttlMs</code> and <code>cacheScope</code>. When a client prepares a call, it keeps that tag and echoes it on <code>tools/call</code> — even if its local cache refreshes before the call is sent.
+      </p>
+      <p>
+        Backwards compatibility comes from three server behaviors: reject before running, accept and signal stale, or ignore.
+      </p>
+    </div>
+
+    <div class="sol-block">
+      <div class="sol-block-head">
+        <h2>Tag the list, echo it on the call</h2>
+        <div class="segmented" role="radiogroup" aria-label="Server response mode">
+          <button type="button" role="radio" aria-checked="true" data-mode="reject">Reject before running</button>
+          <button type="button" role="radio" aria-checked="false" data-mode="accept">Accept + signal stale</button>
+          <button type="button" role="radio" aria-checked="false" data-mode="ignore">Ignore (legacy compat)</button>
+        </div>
+      </div>
+      <p class="sol-intro" id="base-intro"></p>
+      <div class="sol-diagram-wrap" id="base-svg-wrap"></div>
+
+      <div class="outcomes-grid" aria-label="Server response semantics">
+        <div class="outcome-col">
+          <h3><span class="dot dot-warn"></span>Reject before running</h3>
+          <p>When the server cannot safely honor the older definition, it rejects before side effects and echoes the client's stale tag (<code>L1</code>). The client refreshes, rebuilds, and decides whether to retry.</p>
+          <p class="outcome-meta">error -32987 (illustrative) · data.staleTags</p>
+        </div>
+        <div class="outcome-col">
+          <h3><span class="dot dot-ok"></span>Accept + signal stale</h3>
+          <p>When the server can still honor the call (compatible edit, shim, or unchanged tool), it runs once and echoes stale <code>L1</code> in result metadata so the client refreshes without repeating the call.</p>
+          <p class="outcome-meta">result._meta.staleTags · do not replay</p>
+        </div>
+        <div class="outcome-col">
+          <h3><span class="dot dot-mute"></span>Ignore (backwards compat)</h3>
+          <p>Older servers ignore unknown <code>_meta</code> keys, and servers may accept untagged calls from older clients (with no drift check). Whether servers must enforce supplied tags or may require them remains open.</p>
+          <p class="outcome-meta">gradual adoption · enforcement policy open</p>
+        </div>
+      </div>
+
+      <details class="wire-details">
+        <summary>+ Show illustrative wire JSON excerpts</summary>
+        <p class="drift-footnote" style="margin-top:8px"><strong>Attribution:</strong> <code>resultType: "complete"</code>, <code>ttlMs</code>, and <code>cacheScope</code> are in the MCP caching draft. Highlighted fields (<code>tag</code>, <code>io.modelcontextprotocol/knownTags</code>, <code>staleTags</code>, <code>-32987</code>) are illustrative proposal spellings; exact wire layout remains open.</p>
+        <div class="wire-grid" id="wire-excerpts-list"></div>
+      </details>
+
+      <div class="topo-closing">
+        <p>
+          <strong>Next question:</strong> A list tag works with zero per-tool overhead, but in a 50+ tool PTC catalog, editing two tools changes the whole list tag. Open <strong>At scale: per-tool tags</strong> to see how per-tool tags isolate call verification at scale.
+        </p>
+      </div>
+    </div>
+  </section>
+
+  <!-- TAB 4: AT SCALE (52-TOOL PTC CATALOG BLAST RADIUS) -->
+  <section class="tabpanel" id="panel-scale" role="tabpanel" aria-labelledby="tab-btn-scale" hidden>
+    <div class="sol-lead">
+      <p>
+        With PTC (programmatic tool calling) or multi-service proxies, a single MCP server routinely exposes <strong>50+ tools</strong> across distinct capability groups.
+      </p>
+      <p>
+        When one interrelated pair of tools changes, should a stateless server have to reject calls to the other 50 tools, or can it verify untouched tools independently? (Refreshing may still fetch the whole list &mdash; per-tool tags narrow call verification, not delta fetching.)
+      </p>
+    </div>
+
+    <div class="sol-block">
+      <div class="sol-block-head">
+        <h2>Blast radius of a 2-tool edit in a 52-tool catalog</h2>
+        <div class="segmented" role="radiogroup" aria-label="Tag granularity">
+          <button type="button" role="radio" aria-checked="true" data-gran="list">List tag only (L1 → L2)</button>
+          <button type="button" role="radio" aria-checked="false" data-gran="prim">List + per-tool tags</button>
+        </div>
+      </div>
+      <p class="sol-intro" id="scale-intro"></p>
+
+      <div class="catalog-stage">
+        <div class="catalog-summary">
+          <div class="blast-stat" id="blast-stat"></div>
+          <div class="legend-inline">
+            <span class="legend-item"><i class="swatch sw-bad"></i>Changed tools (2)</span>
+            <span class="legend-item"><i class="swatch sw-warn"></i>Unknown without history</span>
+            <span class="legend-item"><i class="swatch sw-ok"></i>Verified unchanged</span>
+          </div>
+        </div>
+        <div class="groups-grid" id="groups-grid"></div>
+      </div>
+
+      <div class="tradeoff-grid">
+        <div class="tradeoff-col">
+          <h3>List tag only (box label)</h3>
+          <p><strong>1 tag per list response</strong> (zero per-tool bytes on the wire). Changing 2 interrelated tools flips <code>L1 → L2</code> for all 52 tools.</p>
+          <p>A stateless replica cannot tell which of the 52 tools changed; avoiding false rejections on the other 50 tools requires a server-side history or diff index for <code>L1</code>.</p>
+        </div>
+        <div class="tradeoff-col">
+          <h3>List + per-tool tags</h3>
+          <p><strong>+1 tag per listed tool</strong> (and the invoked tool's tag echoed on <code>tools/call</code>). Changing the 2 interrelated tools only changes those 2 tags.</p>
+          <p>Any stateless replica with deterministic tags verifies the other 50 untouched tools directly (<code>tag = tag</code>) with no old catalog lookup, while <code>L1 ≠ L2</code> still signals a lazy refresh for additions or removals.</p>
+        </div>
+      </div>
+
+      <details class="wire-details">
+        <summary>+ Show illustrative per-tool wire JSON excerpts</summary>
+        <p class="drift-footnote" style="margin-top:8px"><strong>Attribution:</strong> <code>resultType: "complete"</code>, <code>ttlMs</code>, and <code>cacheScope</code> are in the MCP caching draft. Highlighted fields (<code>tag</code>, <code>io.modelcontextprotocol/knownTags</code>, <code>io.modelcontextprotocol/primitiveTag</code>) are illustrative proposal spellings; exact wire layout remains open.</p>
+        <div class="wire-grid" id="wire-excerpts-scale"></div>
+      </details>
+
+      <div class="topo-closing">
+        <p>
+          <strong>Groups, instructions &amp; compatible edits:</strong> Per-tool tags verify an unchanged tool definition without history, but do not verify whether <code>server/discover</code> or group instructions changed, and do not provide delta fetching. Group tags (if tools are discovered by group) version a whole group together rather than individual tools, and need per-group identity. Neither replaces server-side compatibility logic when a <em>changed</em> tool must keep honoring older callers (<a href="versioning-scope-decision.md"><code>versioning-scope-decision.md</code></a>).
+        </p>
+      </div>
     </div>
   </section>
 </div>
@@ -885,10 +1189,67 @@ h3 {
     }
   };
 
+
+  var SOL_DATA = {
+    minimal: {
+      changedTool: 'combine',
+      changedCall: 'combine(10, 4)',
+      changedEdit: 'v1 (a + b) → v2 (a − b)',
+      changedSafeNote: 'Blocks 10 − 4 = 6 (expected 14)',
+      unchangedTool: 'format_number',
+      t1: 'F1', t2old: 'C1', t2new: 'C2',
+      scaleIntro: 'Two interrelated tools in <strong>Core arithmetic</strong> (<code>combine</code> and <code>combine_batch</code>) changed from <code>a + b</code> to <code>a − b</code>. The other 50 tools across 5 groups are untouched.',
+      groups: [
+        { name: 'Core arithmetic', count: 6, changed: ['combine', 'combine_batch'], sample: ['add', 'sub', 'mul', 'div'] },
+        { name: 'Formatting', count: 9, changed: [], sample: ['format_number', 'round', 'pad'] },
+        { name: 'Strings & parsing', count: 10, changed: [], sample: ['split', 'trim', 'match'] },
+        { name: 'Dates & time', count: 9, changed: [], sample: ['now', 'diff', 'tz'] },
+        { name: 'Collections', count: 9, changed: [], sample: ['sort', 'filter', 'map'] },
+        { name: 'Encoding', count: 9, changed: [], sample: ['b64', 'hash', 'json'] }
+      ]
+    },
+    hf: {
+      changedTool: 'hf_job_run',
+      changedCall: 'hf_job_run(timeout: 30)',
+      changedEdit: 'v1 (minutes) → v2 (seconds)',
+      changedSafeNote: 'Blocks 30s timeout (meant 30m)',
+      unchangedTool: 'hf_models_search',
+      t1: 'M1', t2old: 'J1', t2new: 'J2',
+      scaleIntro: 'In a 52-tool Hugging Face PTC catalog, two interrelated tools in <strong>Jobs &amp; Compute</strong> (<code>hf_job_run</code> and <code>hf_job_schedule</code>) switch <code>timeout</code> from minutes to seconds. The other 50 tools across Discovery, Repos, Sandboxes, Datasets, and Spaces are untouched.',
+      groups: [
+        { name: 'Jobs & Compute', count: 7, changed: ['hf_job_run', 'hf_job_schedule'], sample: ['hf_jobs_list', 'hf_job_logs', 'hf_job_get'] },
+        { name: 'Discovery & Search', count: 10, changed: [], sample: ['hf_models_search', 'hf_trending', 'hf_hub_lookup'] },
+        { name: 'Repos & Files', count: 9, changed: [], sample: ['hf_repo_info', 'hf_repo_write', 'hf_repo_read'] },
+        { name: 'Sandboxes', count: 7, changed: [], sample: ['hf_sandbox_create', 'hf_sandbox_exec', 'hf_sandbox_kill'] },
+        { name: 'Datasets & Papers', count: 8, changed: [], sample: ['hf_dataset_rows', 'hf_papers_search', 'hf_daily_papers'] },
+        { name: 'People & Spaces', count: 11, changed: [], sample: ['hf_spaces_list', 'hf_profile_get', 'hf_space_invoke'] }
+      ]
+    },
+    db: {
+      changedTool: 'create_instance',
+      changedCall: 'create_instance("POSTGRES_18")',
+      changedEdit: 'v1 (≤ PG 18) → v2 (+ PG 19)',
+      changedSafeNote: 'Blocks PG 18 before model sees PG 19',
+      unchangedTool: 'list_instances',
+      t1: 'I1', t2old: 'C1', t2new: 'C2',
+      scaleIntro: 'In a 52-tool Database Toolbox catalog, two interrelated tools in <strong>Provisioning</strong> (<code>create_instance</code> and <code>clone_instance</code>) add <code>POSTGRES_19</code> to their version enum. The other 50 tools across Inventory, Queries, Schema, Backups, and Monitoring are untouched.',
+      groups: [
+        { name: 'Provisioning', count: 7, changed: ['create_instance', 'clone_instance'], sample: ['resize_instance', 'restart_instance', 'promote_replica'] },
+        { name: 'Inventory & Users', count: 9, changed: [], sample: ['list_instances', 'get_instance', 'list_users'] },
+        { name: 'Queries & Plans', count: 10, changed: [], sample: ['execute_sql', 'explain_query', 'list_active_tx'] },
+        { name: 'Schema & Tables', count: 9, changed: [], sample: ['list_tables', 'describe_table', 'list_indexes'] },
+        { name: 'Backups & Restore', count: 8, changed: [], sample: ['list_backups', 'create_backup', 'pitr_status'] },
+        { name: 'Monitoring & Logs', count: 9, changed: [], sample: ['query_insights', 'slow_logs', 'cpu_metrics'] }
+      ]
+    }
+  };
+
   var state = {
     example: 'hf',
     tab: 'problem',
-    drift: 'unit'
+    drift: 'unit',
+    mode: 'reject',
+    gran: 'list'
   };
 
   /* Initialize from URL query parameters (?tab=problem|topologies&ex=hf|db) */
@@ -897,9 +1258,13 @@ h3 {
     var qTab = params.get('tab');
     var qEx = params.get('ex');
     var qDrift = params.get('drift');
-    if (qTab === 'problem' || qTab === 'topologies') {
+    if (qTab === 'problem' || qTab === 'topologies' || qTab === 'solution' || qTab === 'scale') {
       state.tab = qTab;
     }
+    var qMode = params.get('mode');
+    if (qMode === 'reject' || qMode === 'accept' || qMode === 'ignore') state.mode = qMode;
+    var qGran = params.get('gran');
+    if (qGran === 'list' || qGran === 'prim') state.gran = qGran;
     if (qEx === 'minimal' || qEx === 'hf' || qEx === 'db') {
       state.example = qEx;
     }
@@ -1072,6 +1437,148 @@ h3 {
     );
   }
 
+
+  function renderBaseSvg(ex, mode) {
+    var isReject = mode === 'reject';
+    var isAccept = mode === 'accept';
+    var replyColor = isReject ? '#B91C1C' : isAccept ? '#15803D' : '#475569';
+    var replyBg = isReject ? '#FEF2F2' : isAccept ? '#F0FDF4' : '#F8FAFC';
+    var replyBd = isReject ? '#FCA5A5' : isAccept ? '#86EFAC' : '#CBD5E1';
+    var replyArrowLabel = isReject
+      ? '③ error -32987 · staleTags: { "tools/list": "L1" }'
+      : isAccept
+        ? '③ result + staleTags: { "tools/list": "L1" }'
+        : '③ result (unknown _meta ignored)';
+    var serverLine1 = isReject
+      ? 'Sees L1 ≠ L2 · cannot honor v1 safely'
+      : isAccept
+        ? 'Sees L1 ≠ L2 · honors call (shim or compatible)'
+        : 'Ignores unknown _meta (legacy server)';
+    var serverLine2 = isReject
+      ? ex.changedSafeNote
+      : isAccept
+        ? 'Runs once; flags L1 stale for next turn'
+        : 'Runs as today — no drift protection';
+    var serverFooter = (isReject || isAccept)
+      ? 'Echoes client\'s stale L1 (illustrative)'
+      : 'Does not check or echo tags';
+    var clientFooter = isReject
+      ? 'Did not run → refreshes L2, rebuilds call'
+      : isAccept
+        ? 'Already ran → refreshes L2, does not replay'
+        : 'Legacy behavior preserved';
+
+    return (
+      '<svg viewBox="0 0 960 206" role="img" aria-label="List tag flow showing discovery, echoed knownTags, and server response">' +
+        '<defs>' +
+          '<marker id="a-blue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#1D4ED8"/></marker>' +
+          '<marker id="a-ink" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#0F172A"/></marker>' +
+          '<marker id="a-rep" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="' + replyColor + '"/></marker>' +
+        '</defs>' +
+        '<rect x="10" y="16" width="286" height="174" rx="5" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.2"/>' +
+        '<line x1="10" y1="50" x2="296" y2="50" stroke="#E2E8F0" stroke-width="1"/>' +
+        '<text x="24" y="38" font-family="Inter, sans-serif" font-size="13.5" font-weight="600" fill="#0F172A">Client <tspan font-weight="400" fill="#475569">(cached list L1)</tspan></text>' +
+        '<text x="24" y="76" font-family="Inter, sans-serif" font-size="12.5" fill="#334155">Prepared call from L1:</text>' +
+        '<text x="24" y="99" font-family="JetBrains Mono, monospace" font-size="12.5" font-weight="500" fill="#0F172A">' + esc(ex.changedCall) + '</text>' +
+        '<text x="24" y="124" font-family="Inter, sans-serif" font-size="12.5" fill="#475569">Keeps L1 attached to this call</text>' +
+        '<rect x="22" y="144" width="262" height="32" rx="4" fill="' + replyBg + '" stroke="' + replyBd + '" stroke-width="1"/>' +
+        '<text x="32" y="164" font-family="Inter, sans-serif" font-size="12" font-weight="500" fill="' + replyColor + '">' + esc(clientFooter) + '</text>' +
+        '<path d="M 654 48 L 304 48" fill="none" stroke="#1D4ED8" stroke-width="1.5" stroke-dasharray="5 3" marker-end="url(#a-blue)"/>' +
+        '<text x="475" y="36" text-anchor="middle" font-family="Inter, sans-serif" font-size="12.5" font-weight="600" fill="#1D4ED8">① tools/list → tag: "L1", ttlMs: 300000</text>' +
+        '<path d="M 296 104 L 646 104" fill="none" stroke="#0F172A" stroke-width="1.6" marker-end="url(#a-ink)"/>' +
+        '<text x="475" y="92" text-anchor="middle" font-family="Inter, sans-serif" font-size="12.5" font-weight="600" fill="#0F172A">② tools/call + knownTags: { "tools/list": "L1" }</text>' +
+        '<path d="M 654 158 L 304 158" fill="none" stroke="' + replyColor + '" stroke-width="1.75" marker-end="url(#a-rep)"/>' +
+        '<text x="475" y="146" text-anchor="middle" font-family="Inter, sans-serif" font-size="12.5" font-weight="600" fill="' + replyColor + '">' + esc(replyArrowLabel) + '</text>' +
+        '<rect x="654" y="16" width="296" height="174" rx="5" fill="#FFFFFF" stroke="' + replyBd + '" stroke-width="1.2"/>' +
+        '<line x1="654" y1="50" x2="950" y2="50" stroke="#E2E8F0" stroke-width="1"/>' +
+        '<text x="668" y="38" font-family="Inter, sans-serif" font-size="13.5" font-weight="600" fill="#0F172A">Server <tspan font-weight="400" fill="#475569">(now list L2)</tspan></text>' +
+        '<text x="668" y="76" font-family="Inter, sans-serif" font-size="12.5" fill="#334155">Updated: ' + esc(ex.changedEdit) + '</text>' +
+        '<text x="668" y="102" font-family="Inter, sans-serif" font-size="12.5" font-weight="600" fill="' + replyColor + '">' + esc(serverLine1) + '</text>' +
+        '<text x="668" y="128" font-family="Inter, sans-serif" font-size="12" fill="#475569">' + esc(serverLine2) + '</text>' +
+        '<text x="668" y="164" font-family="JetBrains Mono, monospace" font-size="11.5" fill="#475569">' + esc(serverFooter) + '</text>' +
+      '</svg>'
+    );
+  }
+
+  function renderCatalogGrid(ex, gran) {
+    var isPrim = gran === 'prim';
+    var statEl = document.getElementById('blast-stat');
+    if (isPrim) {
+      statEl.className = 'blast-stat is-ok';
+      statEl.textContent = '2 of 52 tools invalidated · 50 untouched tools verified without history';
+    } else {
+      statEl.className = 'blast-stat is-warn';
+      statEl.textContent = 'All 52 tools fall under stale L1 ≠ L2 · stateless server cannot tell which 2 changed';
+    }
+    document.getElementById('groups-grid').innerHTML = ex.groups.map(function (g) {
+      var hasChange = g.changed.length > 0;
+      var grpClass = 'tool-group' + (hasChange ? ' has-change' : (!isPrim ? ' all-stale' : ''));
+      var tiles = [];
+      g.changed.forEach(function (name) {
+        tiles.push('<span class="tile t-bad t-named" title="Changed in v2">' + esc(name) + '</span>');
+      });
+      var untouchedClass = isPrim ? 't-ok' : 't-warn';
+      var shownSample = g.sample.slice(0, hasChange ? 1 : 2);
+      shownSample.forEach(function (name) {
+        tiles.push('<span class="tile ' + untouchedClass + ' t-named" title="Unchanged in v2">' + esc(name) + '</span>');
+      });
+      var rest = g.count - g.changed.length - shownSample.length;
+      for (var i = 0; i < rest; i++) {
+        tiles.push('<span class="tile ' + untouchedClass + '" title="Unchanged tool">' + (isPrim ? '✓' : '?') + '</span>');
+      }
+      var statusLabel = hasChange
+        ? (g.changed.length + ' changed / ' + g.count)
+        : (isPrim ? (g.count + ' verified') : (g.count + ' stale (L1)'));
+      return (
+        '<div class="' + grpClass + '">' +
+          '<div class="group-head">' +
+            '<span class="group-name">' + esc(g.name) + '</span>' +
+            '<span class="group-count">' + esc(statusLabel) + '</span>' +
+          '</div>' +
+          '<div class="tile-row">' + tiles.join('') + '</div>' +
+        '</div>'
+      );
+    }).join('');
+  }
+
+  function renderWireList(ex, mode) {
+    var callJson =
+      '{\n  "method": "tools/call",\n  "params": {\n    "name": "' + esc(ex.changedTool) + '",\n    "arguments": { ... },\n    "_meta": {\n      <span class="hl">"io.modelcontextprotocol/knownTags": { "tools/list": "L1" }</span>\n    }\n  }\n}';
+    var respTitle, respJson;
+    if (mode === 'reject') {
+      respTitle = 'Server response: Reject before running';
+      respJson =
+        '{\n  "error": {\n    <span class="hl">"code": -32987</span>, /* illustrative */\n    "message": "Definitions changed; refresh before retrying.",\n    "data": {\n      <span class="hl">"staleTags": { "tools/list": "L1" }</span>\n    }\n  }\n}';
+    } else if (mode === 'accept') {
+      respTitle = 'Server response: Accept + signal stale';
+      respJson =
+        '{\n  "result": {\n    "resultType": "complete",\n    "content": [ { "type": "text", "text": "Done." } ],\n    "isError": false,\n    "_meta": {\n      <span class="hl">"io.modelcontextprotocol/staleTags": { "tools/list": "L1" }</span>\n    }\n  }\n}';
+    } else {
+      respTitle = 'Server response: Ignore (legacy compat)';
+      respJson =
+        '{\n  "result": {\n    "resultType": "complete",\n    "content": [ { "type": "text", "text": "Done." } ],\n    "isError": false\n  } /* unknown _meta.knownTags ignored */\n}';
+    }
+    return (
+      '<div class="wire-pane"><h4>tools/call request (excerpt)</h4><pre>' + callJson + '</pre></div>' +
+      '<div class="wire-pane"><h4>' + respTitle + '</h4><pre>' + respJson + '</pre></div>'
+    );
+  }
+
+  function renderWireScale(ex, includePrim) {
+    var listTitle = includePrim ? 'tools/list response (list + per-tool tags)' : 'tools/list response (list tag only)';
+    var callTitle = includePrim ? 'tools/call request (echoes list + tool tag)' : 'tools/call request (echoes list tag only)';
+    var listJson = includePrim
+      ? '{\n  "resultType": "complete",\n  "ttlMs": 300000, "cacheScope": "private",\n  <span class="hl">"tag": "L1"</span>,\n  "tools": [\n    { "name": "' + esc(ex.unchangedTool) + '", <span class="hl">"tag": "' + esc(ex.t1) + '"</span>, ... },\n    { "name": "' + esc(ex.changedTool) + '", <span class="hl">"tag": "' + esc(ex.t2old) + '"</span>, ... }\n  ]\n}'
+      : '{\n  "resultType": "complete",\n  "ttlMs": 300000, "cacheScope": "private",\n  <span class="hl">"tag": "L1"</span>,\n  "tools": [\n    { "name": "' + esc(ex.unchangedTool) + '", ... },\n    { "name": "' + esc(ex.changedTool) + '", ... } /* no per-tool tags */\n  ]\n}';
+    var callJson = includePrim
+      ? '{\n  "method": "tools/call",\n  "params": {\n    "name": "' + esc(ex.unchangedTool) + '",\n    "arguments": { ... },\n    "_meta": {\n      <span class="hl">"io.modelcontextprotocol/knownTags": { "tools/list": "L1" }</span>,\n      <span class="hl">"io.modelcontextprotocol/primitiveTag": "' + esc(ex.t1) + '"</span>\n    }\n  }\n}'
+      : '{\n  "method": "tools/call",\n  "params": {\n    "name": "' + esc(ex.unchangedTool) + '",\n    "arguments": { ... },\n    "_meta": {\n      <span class="hl">"io.modelcontextprotocol/knownTags": { "tools/list": "L1" }</span>\n    }\n  }\n}';
+    return (
+      '<div class="wire-pane"><h4>' + listTitle + '</h4><pre>' + listJson + '</pre></div>' +
+      '<div class="wire-pane"><h4>' + callTitle + '</h4><pre>' + callJson + '</pre></div>'
+    );
+  }
+
   function render() {
     var ex = EXAMPLES[state.example];
 
@@ -1088,6 +1595,14 @@ h3 {
 
     document.getElementById('panel-problem').hidden = state.tab !== 'problem';
     document.getElementById('panel-topologies').hidden = state.tab !== 'topologies';
+    document.getElementById('panel-solution').hidden = state.tab !== 'solution';
+    document.getElementById('panel-scale').hidden = state.tab !== 'scale';
+    document.querySelectorAll('[data-mode]').forEach(function (btn) {
+      btn.setAttribute('aria-checked', String(btn.getAttribute('data-mode') === state.mode));
+    });
+    document.querySelectorAll('[data-gran]').forEach(function (btn) {
+      btn.setAttribute('aria-checked', String(btn.getAttribute('data-gran') === state.gran));
+    });
 
     document.querySelectorAll('[data-drift]').forEach(function (btn) {
       btn.setAttribute('aria-checked', String(btn.getAttribute('data-drift') === state.drift));
@@ -1130,6 +1645,15 @@ h3 {
         whyHard: 'Even a client with zero caching still gets <code>v1</code> from the proxy until the proxy refreshes Backend B, and Backend B cannot tell from valid arguments alone which definition the caller used.'
       }
     ];
+
+    var sol = SOL_DATA[state.example];
+    document.getElementById('base-intro').innerHTML =
+      'Client cached <code>L1</code>, server updated <code>' + esc(sol.changedTool) + '</code> (<code>' + esc(sol.changedEdit) + '</code>) to <code>L2</code>, and the client calls <code>' + esc(sol.changedCall) + '</code> echoing <code>L1</code>.';
+    document.getElementById('base-svg-wrap').innerHTML = renderBaseSvg(sol, state.mode);
+    document.getElementById('wire-excerpts-list').innerHTML = renderWireList(sol, state.mode);
+    document.getElementById('scale-intro').innerHTML = sol.scaleIntro;
+    renderCatalogGrid(sol, state.gran);
+    document.getElementById('wire-excerpts-scale').innerHTML = renderWireScale(sol, state.gran === 'prim');
 
     document.getElementById('topology-rows').innerHTML = topologies.map(function (row) {
       return (
@@ -1178,6 +1702,13 @@ h3 {
         next.focus();
       }
     });
+  });
+
+  document.querySelectorAll('[data-mode]').forEach(function (btn) {
+    btn.addEventListener('click', function () { state.mode = btn.getAttribute('data-mode'); render(); });
+  });
+  document.querySelectorAll('[data-gran]').forEach(function (btn) {
+    btn.addEventListener('click', function () { state.gran = btn.getAttribute('data-gran'); render(); });
   });
 
   render();
