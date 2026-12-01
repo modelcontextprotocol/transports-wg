@@ -3,854 +3,1184 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>MCP primitive versioning: one request, two definitions</title>
+<title>Why MCP needs primitive versioning</title>
+<link rel="icon" href="data:,">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400;1,6..72,500&family=Schibsted+Grotesk:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
 <style>
-:root{
-  --page:#F1F2F4; --sheet:#FFFFFF; --ink:#161A23; --ink2:#3A404D; --mute:#6A7080; --faint:#A3A8B3;
-  --rule:#E3E5EA; --rule2:#CDD1D9;
-  --carbon:#2F3E9E; --carbon-t:#ECEEFA; --carbon-l:#C5CBEE;
-  --live:#4A5160; --live-t:#F5F6F8;
-  --drift:#B0175E; --drift-t:#FBE9F1; --drift-l:#F0B9D2;
-  --serif:"Newsreader","Iowan Old Style",Georgia,serif;
-  --sans:"Schibsted Grotesk",ui-sans-serif,system-ui,"Segoe UI",sans-serif;
-  --mono:"JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+:root {
+  --bg: #FFFFFF;
+  --surface: #F8FAFC;
+  --surface-subtle: #F1F5F9;
+  --ink: #0F172A;
+  --ink-secondary: #334155;
+  --mute: #475569;
+  --rule: #E2E8F0;
+  --rule-strong: #CBD5E1;
+
+  --accent: #1D4ED8;
+  --accent-tint: #EFF6FF;
+
+  --ok: #15803D;
+  --bad: #B91C1C;
+  --bad-tint: #FEF2F2;
+  --warn: #B45309;
+  --warn-tint: #FFFBEB;
+
+  --sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+  /* Strict 3-size body scale below H1 */
+  --text-lg: 1.1875rem;   /* 19px: section headings */
+  --text-body: 0.9375rem; /* 15px: all body prose, lists, item titles */
+  --text-sm: 0.8125rem;   /* 13px: controls, code, notes, diagram text */
 }
-*{box-sizing:border-box}
-html{background:var(--page);scrollbar-gutter:stable}
-body{margin:0;color:var(--ink);font:15px/1.5 var(--sans);-webkit-font-smoothing:antialiased}
-code,pre{font-family:var(--mono)}
-code{font-size:.86em;background:var(--live-t);border-radius:3px;padding:0 .25em}
-button{font:inherit;color:inherit;cursor:pointer;background:none;border:0;padding:0}
-:focus-visible{outline:2px solid var(--carbon);outline-offset:2px;border-radius:4px}
-.wrap{max-width:1400px;margin:0 auto;padding:40px 36px 56px}
 
-/* ---- masthead ---- */
-.mast{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:32px;align-items:end}
-.mast h1{font:500 40px/1.1 var(--serif);letter-spacing:-.015em;margin:0}
-.mast .lede{font:400 19px/1.5 var(--serif);color:var(--ink2);margin:14px 0 0;max-width:40em}
-.mast .src{font-size:13px;color:var(--mute);text-align:right;line-height:1.6}
-.key{display:flex;gap:18px;font-size:13px;color:var(--ink2);justify-content:flex-end;padding-bottom:6px}
-.key span{display:inline-flex;align-items:center;gap:7px}
-.key i{width:11px;height:11px;border-radius:2px;display:inline-block}
-.key .kc{background:var(--carbon)}.key .ks{background:var(--live)}.key .kd{background:var(--drift)}
-
-/* ---- scenario index ---- */
-.scen{display:flex;flex-wrap:wrap;gap:2px 28px;margin:26px 0 0;padding:0 2px;border-bottom:1px solid var(--rule2)}
-.scen button{position:relative;padding:10px 0 12px;font:500 15px var(--sans);color:var(--mute)}
-.scen button:hover{color:var(--ink)}
-.scen button[aria-selected="true"]{color:var(--ink);font-weight:600}
-.scen button[aria-selected="true"]::after{content:"";position:absolute;left:0;right:0;bottom:-1px;height:3px;background:var(--ink);border-radius:2px 2px 0 0}
-
-/* ---- sheet ---- */
-.sheet{display:grid;grid-template-columns:384px minmax(0,1fr);background:var(--sheet);border-radius:0 0 14px 14px;box-shadow:0 1px 0 var(--rule2),0 18px 40px -28px rgba(22,26,35,.35)}
-
-/* story column */
-.story{padding:30px 30px 30px 32px;border-right:1px solid var(--rule)}
-.story h2{font:500 30px/1.15 var(--serif);margin:0;letter-spacing:-.01em}
-.thesis{font:400 17px/1.5 var(--serif);color:var(--ink2);margin:10px 0 0}
-.modes{display:flex;gap:6px;margin-top:18px}
-.modes[hidden]{display:none}
-.mode{flex:1;border:1px solid var(--rule2);border-radius:8px;padding:7px 10px;font-size:13px;line-height:1.3;color:var(--ink2);text-align:left}
-.mode[aria-pressed="true"]{border-color:var(--ink);background:var(--ink);color:#fff}
-.ctrl{display:flex;align-items:center;gap:8px;margin-top:22px;padding-bottom:16px;border-bottom:1px solid var(--rule)}
-.btn{height:34px;padding:0 13px;border:1px solid var(--rule2);border-radius:8px;font-size:13.5px;font-weight:500;color:var(--ink2);display:inline-flex;align-items:center;gap:6px}
-.btn:hover:not(:disabled){border-color:var(--ink2);color:var(--ink)}
-.btn:disabled{opacity:.35;cursor:default}
-.btn.play{background:var(--ink);border-color:var(--ink);color:#fff;min-width:84px;justify-content:center}
-.btn.play:hover:not(:disabled){color:#fff}
-.btn svg{flex:none}
-.ctrl .pos{margin-left:auto;white-space:nowrap;font-size:13px;color:var(--mute);font-variant-numeric:tabular-nums}
-
-.steps{list-style:none;margin:6px 0 0;padding:0;position:relative}
-.steps li{position:relative;display:grid;grid-template-columns:28px minmax(0,1fr);gap:12px;padding:12px 8px 12px 0;cursor:pointer;border-radius:8px}
-.steps li::before{content:"";position:absolute;left:13.5px;top:36px;bottom:-10px;width:1px;background:var(--rule2)}
-.steps li:last-child::before{display:none}
-.steps .n{width:28px;height:28px;border-radius:50%;border:1px solid var(--rule2);background:var(--sheet);display:grid;place-items:center;font:600 13px var(--sans);color:var(--mute);position:relative;z-index:1;transition:background .25s,color .25s,border-color .25s}
-.steps .c{font:400 16px/1.5 var(--serif);color:var(--ink2);transition:color .25s}
-.steps .c code{font-size:.8em}
-.steps li.done .n{border-color:var(--ink2);color:var(--ink2)}
-.steps li.cur .n{background:var(--ink);border-color:var(--ink);color:#fff}
-.steps li.cur .c{color:var(--ink)}
-.steps li.future .c{color:var(--faint)}
-.steps li.future .c code{background:none}
-.steps li.future .n{color:var(--faint);border-color:var(--rule)}
-.steps li.end.cur .n{background:var(--drift);border-color:var(--drift)}
-.steps li:hover .c{color:var(--ink)}
-.says{display:block;margin:2px 0 8px;padding:6px 12px 7px;border-left:3px solid var(--carbon);background:var(--carbon-t);border-radius:0 8px 8px 0;font:italic 500 18px/1.35 var(--serif);color:var(--carbon)}
-li.future .says{color:var(--faint);background:var(--live-t);border-color:var(--rule2)}
-.design{margin:18px 0 0;padding:10px 12px;border-left:2px solid var(--rule2);background:var(--live-t);border-radius:0 6px 6px 0;font-size:13px;line-height:1.5;color:var(--ink2)}
-.design b{display:block;font-size:11.5px;font-weight:600;text-transform:uppercase;letter-spacing:.04em;color:var(--mute);margin-bottom:2px}
-.foot{margin-top:16px;font-size:12.5px;color:var(--mute);line-height:1.7}
-kbd{font:11px var(--mono);border:1px solid var(--rule2);border-bottom-width:2px;border-radius:4px;padding:0 4px;color:var(--ink2)}
-
-/* stage column */
-.stage{padding:30px 32px 28px;min-width:0}
-
-/* verdict: the one loud element */
-.verdict{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:stretch;border-radius:12px;overflow:hidden;border:1px solid var(--rule)}
-.vside{padding:18px 22px 20px;min-width:0;transition:background .4s}
-.vside.cl{background:var(--carbon-t)}
-.vside.sv{background:var(--drift-t);text-align:right}
-.vk{font-size:13px;font-weight:500;color:var(--mute)}
-.vside.cl .vk{color:var(--carbon)}
-.vside.sv .vk{color:var(--drift)}
-.vv{font:500 32px/1.1 var(--serif);letter-spacing:-.01em;margin-top:6px}
-.vv.long{font-size:26px}
-.vside.cl .vv{color:var(--carbon)}
-.vside.sv .vv{color:var(--drift)}
-.vmid{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;padding:14px 26px;background:var(--sheet);text-align:center}
-.vmid .vk{color:var(--mute)}
-.vmid .req{font:500 14px var(--mono);color:var(--ink);background:var(--live-t);border:1px solid var(--rule2);border-radius:7px;padding:6px 10px;white-space:nowrap;position:relative}
-.vmid .req::before,.vmid .req::after{content:"";position:absolute;top:50%;width:26px;border-top:1.5px solid var(--rule2)}
-.vmid .req::before{right:100%}.vmid .req::after{left:100%}
-.vmid .vs{font-size:12.5px;color:var(--mute)}
-.vmid .vs.bad{color:var(--drift);font-weight:600}
-.verdict.pending .vside{background:var(--live-t)}
-.verdict.pending .vside .vk{color:var(--mute)}
-.verdict.pending .vv{color:var(--faint)}
-.verdict.pending .req{color:var(--faint);border-style:dashed}
-
-/* world: client | wire | server */
-.world{display:grid;grid-template-columns:minmax(230px,1fr) minmax(200px,.85fr) minmax(250px,1.1fr);gap:0 18px;margin-top:26px;align-items:start}
-.colh{display:flex;align-items:baseline;justify-content:space-between;gap:8px;font-size:13px;color:var(--mute);margin:0 2px 8px}
-.colh b{font-weight:600;color:var(--ink)}
-
-.slip{position:relative;border:1px solid var(--rule2);border-radius:10px;background:var(--sheet);padding:14px 16px;cursor:pointer;transition:box-shadow .15s,border-color .3s}
-.slip:hover{box-shadow:0 0 0 3px var(--live-t)}
-.slip.client{border-style:dashed;border-color:var(--carbon-l)}
-.slip.client:hover{box-shadow:0 0 0 3px var(--carbon-t)}
-.slip.v2{border-color:var(--drift-l)}
-.slip.hit{border-color:var(--ink2)}
-.slip.v2.hit{border-color:var(--drift)}
-.slip+.slip{margin-top:12px}
-.sh{display:flex;justify-content:space-between;align-items:flex-start;gap:10px}
-.sh .t{font:600 16px/1.25 var(--sans)}
-.sh .r{font-size:13px;color:var(--mute)}
-.ver{font:italic 500 30px/1 var(--serif);color:var(--live);flex:none}
-.client .ver{color:var(--carbon)}
-.v2 .ver,.client .ver.v2{color:var(--drift)}
-.ver.none{color:var(--faint);font-style:normal}
-.ttl{font-size:12.5px;color:var(--mute);margin-top:4px}
-.ttl code{background:none;padding:0}
-.drifted{font-size:12.5px;color:var(--drift);margin-top:4px;font-weight:500}
-
-.tools{margin-top:12px}
-.tool{position:relative;border-left:2px solid var(--rule2);padding:4px 6px 4px 12px;transition:border-color .3s,background .3s}
-.tool+.tool{margin-top:10px}
-.tool .sig{font:400 13.5px var(--mono);color:var(--mute);padding-right:64px}
-.tool .sig b{font-weight:700;color:var(--ink)}
-.tool .sig .chg{color:var(--drift);font-weight:700}
-.tool .desc{font-size:14px;color:var(--ink2);margin-top:1px}
-.tool mark{background:var(--drift-t);color:var(--drift);font-weight:600;border-radius:3px;padding:0 3px;margin:0 -3px}
-.tool .use{position:absolute;right:4px;top:4px;font-size:12px;font-weight:600;color:#fff;background:var(--ink);border-radius:999px;padding:0 9px}
-.tool.active{border-left-color:var(--ink)}
-.client .tool.active{border-left-color:var(--carbon)}
-.client .tool .use{background:var(--carbon)}
-.tool.chg.active{border-left-color:var(--drift)}
-.tool .cn{font-size:12px;color:var(--drift);font-weight:500;margin-top:2px}
-.tool[data-k]:hover{background:var(--live-t)}
-.tools.empty{font:italic 400 15px var(--serif);color:var(--faint);padding:8px 0 4px}
-.link{display:flex;align-items:center;gap:8px;margin:8px 0 8px 3px;font-size:12.5px;color:var(--mute)}
-.link.chg{color:var(--drift);font-weight:600}
-.link svg{flex:none}
-
-.prep{margin-top:14px;border-radius:8px;background:var(--live-t);padding:10px 12px;cursor:pointer}
-.prep .ph{display:flex;justify-content:space-between;font-size:12.5px;color:var(--mute)}
-.prep .ph .from{color:var(--drift);font-weight:600}
-.prep .pc{font:700 14px var(--mono);margin-top:3px}
-.prep .pc span{font:400 12.5px var(--sans);color:var(--mute);margin-left:6px}
-.prep .dlg{margin-top:9px;padding:9px 10px;background:var(--sheet);border:1px solid var(--rule2);border-radius:7px;font-size:13.5px}
-.prep .row2{display:flex;justify-content:space-between;align-items:center;margin-top:7px;gap:8px}
-.prep .stt{font-size:12px;color:var(--mute)}
-.prep .b{display:flex;gap:5px}
-.prep .b i{font-style:normal;font-size:12px;border:1px solid var(--rule2);border-radius:6px;padding:1px 8px;color:var(--mute)}
-.prep .b i.y{border-color:var(--carbon);color:var(--carbon)}
-.prep .b i.y.done{background:var(--carbon);color:#fff}
-
-.note{margin:12px 0 0;padding-top:10px;border-top:1px solid var(--rule);font:400 15px/1.45 var(--serif);color:var(--ink2)}
-.note:empty{display:none}
-.note b{font-weight:600;color:var(--ink)}
-.note .amber,.note .bad{color:var(--drift)!important}
-.note code{font-size:.8em}
-
-/* infra nodes (load balancer, gateway) */
-.node{border:1px solid var(--rule2);border-radius:10px;padding:10px 14px;background:var(--live-t);cursor:pointer}
-.node:hover{border-color:var(--ink2)}
-.node .nt{font-weight:600;font-size:14.5px}
-.node .ns{font-size:12.5px;color:var(--mute)}
-.node .rt{display:flex;justify-content:space-between;font:12.5px var(--mono);color:var(--mute);padding:4px 0 2px;border-top:1px solid var(--rule);margin-top:6px}
-.node .rt.on{color:var(--ink);font-weight:700}
-.node .rt.on.amber{color:var(--drift)}
-.node .gs{font:400 14px/1.4 var(--serif);color:var(--ink2);margin-top:6px}
-.fan{display:flex;justify-content:center;color:var(--rule2);height:22px}
-
-/* wire log */
-.wirelog{position:relative;min-height:140px;padding:0 2px}
-.wirelog::before,.wirelog::after{content:"";position:absolute;top:0;bottom:0;width:0;border-left:1px dashed var(--rule2)}
-.wirelog::before{left:0}.wirelog::after{right:0}
-.wempty{font:italic 400 15px var(--serif);color:var(--faint);text-align:center;padding:24px 10px}
-.wstep{position:relative;padding:6px 0 4px}
-.wstep+.wstep{border-top:1px solid var(--rule);margin-top:6px;padding-top:10px}
-.wn{position:absolute;left:50%;top:-9px;transform:translateX(-50%);font:600 11px/16px var(--sans);color:var(--faint);background:var(--sheet);padding:0 6px;white-space:nowrap}
-.wstep:first-child .wn{display:none}
-.msg{position:relative;padding:5px 8px 6px;cursor:pointer;border-radius:6px;color:var(--rule2)}
-.msg:hover{background:var(--live-t)}
-.msg .mt{font:12.5px/1.35 var(--mono);text-align:center;color:var(--mute);overflow-wrap:anywhere}
-.msg .ma{position:relative;height:9px;margin:4px 2px 0}
-.msg .ma i{position:absolute;left:0;right:6px;top:4px;border-top:1.5px solid currentColor;transform-origin:left}
-.msg .ma::after{content:"";position:absolute;top:0;right:0;border:4.5px solid transparent;border-left:7px solid currentColor;border-right:0}
-.msg.l .ma i{left:6px;right:0;transform-origin:right}
-.msg.l .ma::after{right:auto;left:0;border-left:0;border-right:7px solid currentColor}
-.msg .mv{font-size:11.5px;color:var(--mute);text-align:center;margin-top:2px}
-.msg.cur{color:var(--ink)}
-.msg.cur .mt{color:var(--ink);font-weight:500}
-.msg.amber,.msg.bad{color:var(--drift)}
-.msg.amber .mt,.msg.bad .mt{color:var(--drift);font-weight:700}
-.msg.skip .ma i{border-top-style:dashed}
-.msg.skip .ma::after{display:none}
-.msg.skip .mt{text-decoration:line-through;text-decoration-color:var(--faint)}
-.msg.new .ma i{animation:draw .55s ease-out both}
-.msg.new .ma::after{animation:fade .2s .45s both}
-.msg.new .mt{animation:fade .3s both}
-@keyframes draw{from{transform:scaleX(0)}to{transform:scaleX(1)}}
-@keyframes fade{from{opacity:0}to{opacity:1}}
-.just .ver{animation:pop .6s ease}
-@keyframes pop{35%{transform:scale(1.3)}}
-
-/* pinned */
-.pinned{box-shadow:0 0 0 2px var(--carbon)!important}
-.tool.pinned,.msg.pinned{background:var(--carbon-t)}
-
-/* inspector */
-.insp{margin-top:28px;border-top:1px solid var(--rule);padding-top:16px}
-.ih{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
-.ih h3{font:500 20px var(--serif);margin:0}
-.istate{font-size:12.5px;font-weight:500;color:var(--mute);border:1px solid var(--rule2);border-radius:999px;padding:1px 10px}
-.istate.hover{color:var(--carbon);border-color:var(--carbon-l);background:var(--carbon-t)}
-.istate.pin{color:#fff;background:var(--carbon);border-color:var(--carbon);cursor:pointer}
-.ihint{font-size:13px;color:var(--mute);flex:1;min-width:200px}
-#viewall[aria-expanded="true"]{background:var(--ink);border-color:var(--ink);color:#fff}
-.ib{display:grid;grid-template-columns:240px minmax(0,1fr);gap:20px;margin-top:12px}
-.ik{font-size:13px;font-weight:600;color:var(--mute)}
-.ik.wire{color:var(--carbon)}.ik.def{color:var(--live)}.ik.node{color:var(--ink2)}
-.it{font:700 14px/1.4 var(--mono);margin-top:4px;overflow-wrap:anywhere}
-.is{font-size:13px;color:var(--mute);margin-top:6px}
-.is .dir{display:inline-block;font:500 12px var(--mono);color:var(--ink2);background:var(--live-t);border-radius:5px;padding:1px 7px;margin-bottom:6px}
-.insp pre{margin:0;background:#F7F8FA;border:1px solid var(--rule);color:#2A2F3A;border-radius:9px;padding:12px 14px;font-size:12.5px;line-height:1.6;overflow:auto;white-space:pre}
-#ipre{height:230px}
-.insp pre mark{background:var(--drift-t);color:var(--drift);font-weight:700;border-radius:3px;box-shadow:-4px 0 0 var(--drift-t),4px 0 0 var(--drift-t)}
-.insp pre .none{color:var(--mute);font-family:var(--sans);white-space:normal}
-.iall{margin-top:8px}
-.iall h4{font:500 17px var(--serif);margin:16px 0 8px}
-.agrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
-.ai{min-width:0}
-.ai .ah{font:12.5px var(--mono);color:var(--ink2);margin-bottom:5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.ai .ah b{font:600 12.5px var(--sans);color:var(--carbon);margin-right:6px}
-.ai .ah em{font:normal 12px var(--sans);color:var(--mute);margin-left:6px}
-.ai.future{opacity:.45}
-.ai pre{max-height:240px}
-
-#selftest{font:12px var(--mono);white-space:pre-wrap;margin-top:20px}
-
-@media (max-width:1180px){
-  .sheet{grid-template-columns:1fr}
-  .story{border-right:0;border-bottom:1px solid var(--rule)}
-  .mast{grid-template-columns:1fr}.mast .src{text-align:left}.key{justify-content:flex-start}
+*, *::before, *::after {
+  box-sizing: border-box;
 }
-@media (max-width:860px){
-  .world{grid-template-columns:1fr;gap:18px}
-  .wirelog::before,.wirelog::after{display:none}
-  .verdict{grid-template-columns:1fr}
-  .vside.sv{text-align:left}
-  .vmid .req::before,.vmid .req::after{display:none}
-  .ib,.agrid{grid-template-columns:1fr}
-  .mast h1{font-size:34px}
-  .wrap{padding:24px 16px 40px}
-  .story,.stage{padding:22px 18px}
-  .scen{gap:0 18px}
+
+html {
+  background: var(--bg);
+  color: var(--ink);
+  scrollbar-gutter: stable;
 }
-@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+
+body {
+  margin: 0;
+  font-family: var(--sans);
+  font-size: var(--text-body);
+  line-height: 1.55;
+  color: var(--ink);
+  -webkit-font-smoothing: antialiased;
+}
+
+a {
+  color: var(--accent);
+  text-decoration: underline;
+  text-decoration-color: rgba(29, 78, 216, 0.35);
+  text-underline-offset: 2px;
+}
+
+a:hover {
+  text-decoration-color: var(--accent);
+}
+
+code, pre {
+  font-family: var(--mono);
+  font-size: var(--text-sm);
+}
+
+code {
+  background: var(--surface-subtle);
+  color: var(--ink);
+  padding: 0.08em 0.32em;
+  border-radius: 3px;
+}
+
+a code {
+  color: inherit;
+}
+
+button {
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+.page {
+  max-width: 1080px;
+  margin: 0 auto;
+  padding: 0 28px 56px;
+}
+
+/* Header & Navigation */
+.masthead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  padding: 18px 0 12px;
+}
+
+.masthead h1 {
+  margin: 0;
+  font-size: 1.375rem;
+  font-weight: 600;
+  line-height: 1.25;
+  letter-spacing: -0.025em;
+  color: var(--ink);
+}
+
+.control-pair {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+  flex-wrap: wrap;
+}
+
+.control-label {
+  font-size: var(--text-sm);
+  color: var(--mute);
+  font-weight: 500;
+}
+
+.segmented {
+  display: inline-flex;
+  flex-wrap: wrap;
+  background: var(--surface-subtle);
+  padding: 2px;
+  border-radius: 6px;
+  border: 1px solid var(--rule);
+}
+
+.segmented button {
+  font-size: var(--text-sm);
+  font-weight: 500;
+  color: var(--mute);
+  padding: 4px 11px;
+  border-radius: 4px;
+  white-space: nowrap;
+  transition: background-color 160ms cubic-bezier(0.22, 1, 0.36, 1),
+              color 160ms cubic-bezier(0.22, 1, 0.36, 1),
+              box-shadow 160ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.segmented button:hover {
+  color: var(--ink);
+}
+
+.segmented button[aria-checked="true"] {
+  background: var(--bg);
+  color: var(--ink);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.07);
+}
+
+/* Primary Tabs */
+.tabbar {
+  display: flex;
+  gap: 28px;
+  border-bottom: 1px solid var(--rule);
+  margin-bottom: 16px;
+}
+
+.tabbar button {
+  position: relative;
+  padding: 8px 0 10px;
+  font-size: var(--text-body);
+  font-weight: 500;
+  color: var(--mute);
+  transition: color 160ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.tabbar button:hover {
+  color: var(--ink);
+}
+
+.tabbar button[aria-selected="true"] {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.tabbar button[aria-selected="true"]::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  height: 2px;
+  background: var(--accent);
+}
+
+.tabpanel[hidden] {
+  display: none;
+}
+
+/* Intro prose */
+.opening-prose {
+  max-width: 68ch;
+  margin: 0 0 18px;
+  color: var(--ink-secondary);
+}
+
+.opening-prose p {
+  margin: 0;
+}
+
+.opening-prose p + p {
+  margin-top: 10px;
+  color: var(--ink);
+}
+
+.opening-prose strong {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+/* Section structure */
+.section-block {
+  padding-top: 16px;
+  border-top: 1px solid var(--rule);
+  margin-bottom: 20px;
+}
+
+.section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 12px;
+  flex-wrap: wrap;
+}
+
+h2 {
+  margin: 0;
+  font-size: var(--text-lg);
+  font-weight: 600;
+  line-height: 1.3;
+  letter-spacing: -0.02em;
+  color: var(--ink);
+}
+
+h3 {
+  margin: 0;
+  font-size: var(--text-body);
+  font-weight: 600;
+  line-height: 1.35;
+  color: var(--ink);
+}
+
+/* Silent drift 3-column horizontal flow */
+.drift-flow {
+  display: grid;
+  grid-template-columns: minmax(0, 1.05fr) 38px minmax(0, 1fr) 38px minmax(0, 1.2fr);
+  align-items: stretch;
+  border-top: 1px solid var(--rule-strong);
+  border-bottom: 1px solid var(--rule);
+  background: var(--surface);
+}
+
+.flow-step {
+  padding: 14px 16px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.flow-step-title {
+  font-size: var(--text-body);
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.flow-detail {
+  margin: 0;
+  font-size: var(--text-sm);
+  color: var(--ink-secondary);
+  line-height: 1.5;
+}
+
+.flow-detail strong {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.flow-code {
+  font-family: var(--mono);
+  font-size: var(--text-sm);
+  color: var(--ink);
+  background: var(--bg);
+  border-left: 2px solid var(--rule-strong);
+  padding: 5px 9px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.flow-code.is-amber {
+  background: var(--warn-tint);
+  border-left-color: var(--warn);
+  color: var(--warn);
+  font-weight: 500;
+}
+
+.flow-arrow {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--mute);
+  border-left: 1px solid var(--rule);
+  border-right: 1px solid var(--rule);
+  background: var(--bg);
+}
+
+.flow-outcome {
+  border-left: 3px solid var(--bad);
+  background: var(--bad-tint);
+  transition: background-color 180ms cubic-bezier(0.22, 1, 0.36, 1),
+              border-color 180ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.flow-outcome.is-amber-mismatch {
+  border-left-color: var(--warn);
+  background: var(--warn-tint);
+}
+
+.outcome-verdict {
+  font-size: var(--text-body);
+  font-weight: 600;
+  color: var(--bad);
+}
+
+.flow-outcome.is-amber-mismatch .outcome-verdict {
+  color: var(--warn);
+}
+
+.drift-footnote {
+  margin: 11px 0 0;
+  font-size: var(--text-sm);
+  color: var(--mute);
+  max-width: 82ch;
+}
+
+.drift-footnote strong {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+/* 3-column hairline grid (Why caching isn't enough) */
+.three-col-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  border-top: 1px solid var(--rule);
+  border-bottom: 1px solid var(--rule);
+}
+
+.hairline-col {
+  padding: 14px 16px 15px 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.hairline-col + .hairline-col {
+  padding: 14px 16px 15px 16px;
+  border-left: 1px solid var(--rule);
+}
+
+
+
+.hairline-col:last-child {
+  padding-right: 0;
+}
+
+.hairline-col p {
+  margin: 0;
+  color: var(--ink-secondary);
+}
+
+/* 2x2 typographic hairline grid (Requirements) */
+.req-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  border-top: 1px solid var(--rule-strong);
+  border-bottom: 1px solid var(--rule);
+}
+
+.req-cell {
+  padding: 14px 24px 15px 0;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+
+.req-cell:nth-child(even) {
+  padding: 14px 0 15px 24px;
+  border-left: 1px solid var(--rule);
+}
+
+.req-cell:nth-child(n + 3) {
+  border-top: 1px solid var(--rule);
+}
+
+.req-cell p {
+  margin: 0;
+  color: var(--ink-secondary);
+}
+
+/* Footer note */
+.guardrails {
+  padding-top: 16px;
+  border-top: 1px solid var(--rule);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 28px;
+}
+
+.guardrail-note {
+  margin: 0;
+  font-size: var(--text-sm);
+  color: var(--mute);
+  line-height: 1.55;
+}
+
+.guardrail-note strong {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+/* Tab 2: Topologies */
+.topo-intro {
+  max-width: 68ch;
+  margin: 0 0 20px;
+  color: var(--ink-secondary);
+}
+
+.topo-intro strong {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.topo-row {
+  padding: 22px 0 26px;
+  border-top: 1px solid var(--rule);
+}
+
+.topo-row h2 {
+  margin-bottom: 13px;
+}
+
+.diagram-wrap {
+  width: 100%;
+  max-width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  margin-bottom: 13px;
+  background: var(--surface);
+  border-top: 1px solid var(--rule);
+  border-bottom: 1px solid var(--rule);
+  padding: 10px 0;
+}
+
+.diagram-wrap svg {
+  width: 100%;
+  min-width: 1024px;
+  height: auto;
+  display: block;
+}
+
+.row-captions {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 28px;
+}
+
+.caption-item {
+  margin: 0;
+  color: var(--ink-secondary);
+}
+
+.caption-item strong {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.topo-closing {
+  margin: 4px 0 0;
+  padding-top: 18px;
+  border-top: 1px solid var(--rule-strong);
+  color: var(--ink-secondary);
+}
+
+.topo-closing p {
+  margin: 0;
+  max-width: 72ch;
+}
+
+.topo-closing strong {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+@media (max-width: 820px) {
+  .masthead {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .drift-flow {
+    grid-template-columns: 1fr;
+  }
+
+  .flow-arrow {
+    height: 30px;
+    border-left: 0;
+    border-right: 0;
+    border-top: 1px solid var(--rule);
+    border-bottom: 1px solid var(--rule);
+  }
+
+  .flow-arrow svg {
+    transform: rotate(90deg);
+  }
+
+  .three-col-grid,
+  .req-grid,
+  .guardrails,
+  .row-captions {
+    grid-template-columns: 1fr;
+  }
+
+  .hairline-col,
+  .hairline-col + .hairline-col {
+    padding: 14px 0;
+    border-left: 0;
+  }
+
+  .hairline-col + .hairline-col {
+    border-top: 1px solid var(--rule);
+  }
+
+  .req-cell,
+  .req-cell:nth-child(even) {
+    padding: 14px 0;
+    border-left: 0;
+  }
+
+  .req-cell + .req-cell {
+    border-top: 1px solid var(--rule);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
+}
 </style>
 </head>
 <body>
-<div class="wrap">
-  <header class="mast">
-    <h1>PR #74 Problem Statement – Tool Drift</h1>
-    <div class="key" aria-label="Colour key"><span><i class="kc"></i>Client’s copy</span><span><i class="ks"></i>Server</span><span><i class="kd"></i>Drift</span></div>
+<div class="page">
+  <header class="masthead">
+    <h1>Why MCP needs primitive versioning</h1>
+    <div class="control-pair">
+      <span class="control-label" id="example-label">Hypothetical example</span>
+      <div class="segmented" role="radiogroup" aria-labelledby="example-label">
+        <button type="button" role="radio" aria-checked="false" data-example="minimal">Minimal</button>
+        <button type="button" role="radio" aria-checked="true" data-example="hf">Hugging Face MCP</button>
+        <button type="button" role="radio" aria-checked="false" data-example="db">Database Toolbox</button>
+      </div>
+    </div>
   </header>
 
-  <nav class="scen" id="tabs" role="tablist" aria-label="Scenario"></nav>
+  <nav class="tabbar" role="tablist" aria-label="Primitive versioning problem views">
+    <button type="button" role="tab" id="tab-btn-problem" aria-controls="panel-problem" aria-selected="true" data-tab="problem">The core problem</button>
+    <button type="button" role="tab" id="tab-btn-topologies" aria-controls="panel-topologies" aria-selected="false" data-tab="topologies">Where mismatches happen</button>
+  </nav>
 
-  <main class="sheet">
-    <section class="story" aria-label="Story">
-      <h2 id="sname"></h2>
-      <p class="thesis" id="thesis"></p>
-      <div class="modes" id="modes" role="group" aria-label="Deploy strategy" hidden></div>
-      <div class="ctrl">
-        <button class="btn play" id="play">Play</button>
-        <button class="btn" id="back" aria-label="Previous step"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>Back</button>
-        <button class="btn" id="next" aria-label="Next step">Next<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18l6-6-6-6"/></svg></button>
-        <span class="pos" id="pos" aria-live="polite"></span>
-      </div>
-      <ol class="steps" id="steps"></ol>
-      <p class="design" id="design"></p>
-      <p class="foot"><kbd>←</kbd> <kbd>→</kbd> step &nbsp; <kbd>Space</kbd> play &nbsp; <kbd>1</kbd>–<kbd>7</kbd> scenario<br>Tool shapes are illustrative. Messages follow the MCP draft spec.</p>
-    </section>
+  <!-- TAB 1: THE CORE PROBLEM -->
+  <section class="tabpanel" id="panel-problem" role="tabpanel" aria-labelledby="tab-btn-problem">
+    <div class="opening-prose">
+      <p>
+        Clients discover a tool once and invoke it later &mdash; across a TTL cache (<code>ttlMs</code>), a saved startup cache, or a pause for user approval. A call can satisfy the current input schema even when an argument&rsquo;s meaning or the tool&rsquo;s UI metadata has changed.
+      </p>
+      <p>
+        <strong>An ordinary <code>tools/call</code> request does not reliably identify the definition the client used.</strong>
+      </p>
+    </div>
 
-    <section class="stage" id="canvas" aria-label="Client and server state">
-      <div class="verdict pending" id="verdict"></div>
-      <div class="world">
-        <div><div class="colh"><b>Client</b></div><div id="client"></div></div>
-        <div><div class="colh"><span>Client</span><b>On the wire</b><span id="laneR">Server</span></div><div class="wirelog" id="wire"></div></div>
-        <div><div class="colh"><b id="srvh">Server</b></div><div id="server"></div></div>
+    <!-- Interactive Silent Drift Diagram -->
+    <div class="section-block">
+      <div class="section-head">
+        <h2>Silent drift on a valid call</h2>
+        <div class="segmented" role="radiogroup" aria-label="Silent drift variant">
+          <button type="button" role="radio" aria-checked="true" data-drift="unit">Unit / behavior change</button>
+          <button type="button" role="radio" aria-checked="false" data-drift="metadata">Metadata-only change</button>
+          <button type="button" role="radio" aria-checked="false" data-drift="approval">Paused for approval</button>
+        </div>
       </div>
-      <section class="insp" id="insp" aria-label="JSON inspector">
-        <div class="ih">
-          <h3>JSON</h3>
-          <span class="istate" id="istate">Current step</span>
-          <span class="ihint" id="ihint"></span>
-          <button class="btn" id="viewall" aria-expanded="false">View all JSON</button>
+
+      <div class="drift-flow" id="drift-diagram">
+        <div class="flow-step">
+          <div class="flow-step-title">Client prepared from v1</div>
+          <p class="flow-detail" id="d-client-desc"></p>
+          <div class="flow-code" id="d-client-code"></div>
         </div>
-        <div class="ib">
-          <div class="imeta"><div class="ik" id="ik"></div><div class="it" id="it"></div><div class="is" id="is"></div></div>
-          <pre id="ipre" tabindex="0"></pre>
+        <div class="flow-arrow" aria-hidden="true">
+          <svg width="24" height="14" viewBox="0 0 24 14" fill="none">
+            <path d="M1 7H21M21 7L16 2M21 7L16 12" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
         </div>
-        <div class="iall" id="iall" hidden></div>
-      </section>
-    </section>
-  </main>
-  <pre id="selftest" hidden></pre>
+        <div class="flow-step">
+          <div class="flow-step-title">On the wire</div>
+          <div class="flow-code" id="d-wire-code"></div>
+          <p class="flow-detail" id="d-wire-desc"></p>
+        </div>
+        <div class="flow-arrow" aria-hidden="true">
+          <svg width="24" height="14" viewBox="0 0 24 14" fill="none">
+            <path d="M1 7H21M21 7L16 2M21 7L16 12" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+        </div>
+        <div class="flow-step flow-outcome" id="d-server-box">
+          <div class="flow-step-title">Server now runs v2</div>
+          <div class="outcome-verdict" id="d-server-verdict"></div>
+          <p class="flow-detail" id="d-server-desc"></p>
+        </div>
+      </div>
+
+      <p class="drift-footnote">
+        <strong>Chained tools and outputs too:</strong> A change to one tool can silently break another (e.g., Tool A returns dollars while Tool B switches to cents). The server can also return <code>structuredContent</code> that matches its new <code>outputSchema</code> but fails validation against the client&rsquo;s cached schema, after the side effect has occurred.
+      </p>
+    </div>
+
+    <!-- Why caching, TTLs, and notifications aren't enough -->
+    <div class="section-block">
+      <div class="section-head">
+        <h2>Why caching, TTLs, and notifications aren&rsquo;t enough</h2>
+      </div>
+      <div class="three-col-grid">
+        <div class="hairline-col">
+          <h3>TTLs are hints, not guarantees</h3>
+          <p>
+            <code>ttlMs</code> hints how long a result may be treated as fresh; the definition may change sooner. <code>cacheScope</code> controls who may reuse it. Clients also reuse persisted lists at startup without re-checking freshness to cut latency.
+          </p>
+        </div>
+        <div class="hairline-col">
+          <h3>Refreshing isn&rsquo;t atomic</h3>
+          <p>
+            Receiving <code>notifications/<wbr>tools/<wbr>list_changed</code> immediately invalidates the cached tools list, but a change can still occur after the next lookup &mdash; or between <code>tools/list</code> and <code>tools/call</code> across a deploy or load balancer.
+          </p>
+        </div>
+        <div class="hairline-col">
+          <h3>Prepared work outlives the cache</h3>
+          <p>
+            A call awaiting user approval still reflects the old definition even if a background refresh updates the client&rsquo;s cached list to <code>v2</code> before the user clicks Approve.
+          </p>
+        </div>
+      </div>
+    </div>
+
+    <!-- What a solution must do for a prepared call -->
+    <div class="section-block">
+      <div class="section-head">
+        <h2>What a solution must do for a prepared call</h2>
+      </div>
+      <div class="req-grid">
+        <div class="req-cell">
+          <h3>Identify the definition used to prepare a call</h3>
+          <p>
+            Keep the original definition reference when the cache refreshes. Distinguish a missing reference from one the service cannot honor.
+          </p>
+        </div>
+        <div class="req-cell">
+          <h3>Detect mismatches before execution</h3>
+          <p>
+            Allow the service to honor a compatible call, route it to a replica that supports that definition, or reject it before running side effects.
+          </p>
+        </div>
+        <div class="req-cell">
+          <h3>Separate &ldquo;succeeded, refresh later&rdquo; from &ldquo;rejected before execution&rdquo;</h3>
+          <p>
+            Keep compatible and unrelated calls working while signaling staleness, so clients know when to refresh without repeating an operation that already ran.
+          </p>
+        </div>
+        <div class="req-cell">
+          <h3>Distinguish definition mismatch from bad arguments</h3>
+          <p>
+            Give clients a distinct mismatch error so they can refresh and replan, with identical behavior across every transport &mdash; including stdio without HTTP headers.
+          </p>
+        </div>
+      </div>
+      <p class="drift-footnote">
+        <strong>Catalog consistency too:</strong> During discovery, clients also need a way to detect mixed pages across a paginated catalog and prevent a delayed response from overwriting a completed refresh.
+      </p>
+    </div>
+
+    <footer class="guardrails">
+      <p class="guardrail-note">
+        <strong>Beyond tools:</strong> The same gap affects <code>prompts</code> (arguments added while a user fills out a form), <code>resource</code> URI templates, and <code>skills/list</code> (Skills extension) &mdash; where a skill definition can change across reads separately from referenced files already checked via manifest digests.
+      </p>
+      <p class="guardrail-note">
+        <strong>Scope &amp; wire design:</strong> This page covers the core problem statement (<a href="problem-statement.md"><code>problem-statement.md</code></a>). For how collection tags and per-primitive tags compare once identifiers are introduced, see <a href="versioning-scope-explainer.html">MCP versioning scope: why tags, and how fine?</a>.
+      </p>
+    </footer>
+  </section>
+
+  <!-- TAB 2: WHERE MISMATCHES HAPPEN -->
+  <section class="tabpanel" id="panel-topologies" role="tabpanel" aria-labelledby="tab-btn-topologies" hidden>
+    <p class="topo-intro">
+      <strong>Discovery and execution can reach different versions of the same service.</strong> Routine deployments, load balancers, and multi-service gateways create windows where the node handling <code>tools/call</code> runs a different definition from the one that answered <code>tools/list</code>.
+    </p>
+
+    <div id="topology-rows"></div>
+
+    <div class="topo-closing">
+      <p>
+        <strong>Takeaway:</strong> Phased expand-and-contract schemas help with argument shape during rollouts, but cannot expose silent unit drift or calls prepared from stale startup caches. A definition reference could expose that the call was prepared before the confirmation UI was added. It would not prove that the client displayed the dialog. Because MCP is a transport-agnostic RPC protocol (including <code>stdio</code> without HTTP headers), traditional HTTP mechanisms like <code>ETag</code> and <code>If-Match</code> are not a direct fit: they describe a single HTTP resource representation rather than the tool or catalog definitions an RPC call depends on.
+      </p>
+    </div>
+  </section>
 </div>
+
 <script>
-(function(){
-'use strict';
-var errors=[];
-window.addEventListener('error',function(e){errors.push(String(e.message||e));});
-var cerr=console.error;console.error=function(){errors.push('console.error: '+[].slice.call(arguments).join(' '));return cerr.apply(console,arguments);};
-/* ---------- tool definitions ---------- */
-function obj(props,req){return {type:'object',properties:props,required:req};}
-var NUM={type:'number'},STR={type:'string'};
-function combineDef(d){return {name:'combine',description:d,inputSchema:obj({a:NUM,b:NUM},['a','b']),outputSchema:obj({result:NUM},['result'])};}
-var getPriceDef={name:'get_price',description:'Returns the price of an item in dollars.',inputSchema:obj({item:STR},['item']),outputSchema:obj({price:NUM},['price'])};
-function chargeDef(d,props,req,meta){var t={name:'charge',description:d,inputSchema:obj(props||{amount:NUM},req||['amount']),outputSchema:obj({charged:STR},['charged'])};if(meta)t._meta=meta;return t;}
-var DOLLARS='Charges the card. amount is in dollars.',CENTS='Charges the card. amount is in cents.';
-
-/* ---------- wire helpers ---------- */
-var TTL=300000;
-function listReq(id){return {jsonrpc:'2.0',id:id,method:'tools/list'};}
-function listRes(id,tools){return {jsonrpc:'2.0',id:id,result:{resultType:'complete',tools:tools,ttlMs:TTL,cacheScope:'public'}};}
-function callReq(id,name,args){return {jsonrpc:'2.0',id:id,method:'tools/call',params:{name:name,arguments:args}};}
-function callRes(id,text,sc,err){var r={resultType:'complete',content:[{type:'text',text:text}]};if(sc)r.structuredContent=sc;r.isError=!!err;return {jsonrpc:'2.0',id:id,result:r};}
-/* message: d = 'r' (client → server) or 'l' (server → client) */
-function M(d,t,wire,o){var m={d:d,t:t,wire:wire};if(o)for(var k in o)m[k]=o[k];return m;}
-function LIST(id,defs,o,n){var via=o&&o.via;return [M('r','tools/list',listReq(id),{via:via}),M('l','result · '+n+' tool'+(n>1?'s':''),listRes(id,defs),{via:via,hl:['ttlMs','cacheScope']})];}
-
-/* ---------- card views ---------- */
-function T(name,sig,desc,chg,sigChg){return {name:name,sig:sig,desc:desc,chg:!!chg,sigChg:sigChg||''};}
-var FRESH={cache:'v1',ttl:'fresh, <code>ttlMs</code> 300000'};
-
-var S1defs={v1:[combineDef('Returns a + b.')],v2:[combineDef('Returns a - b.')]};
-var S2defs={v1:[getPriceDef,chargeDef(DOLLARS)],v2:[getPriceDef,chargeDef(CENTS)]};
-var S3defs={v1:[chargeDef(DOLLARS)],v2:[chargeDef(DOLLARS,null,null,{ui:{resourceUri:'ui://payments/confirm-charge'}})]};
-var S4adefs={v1:[chargeDef(DOLLARS)],v2:[chargeDef('Charges the card. amount is in dollars. currency is required.',{amount:NUM,currency:STR},['amount','currency'])]};
-var S4bdefs={v1:[chargeDef(DOLLARS)],v2:[chargeDef('Charges the card. amount is in cents. currency is optional and defaults to USD.',{amount:NUM,currency:{type:'string','default':'USD'}},['amount'])]};
-var S6defs={v1:[chargeDef(DOLLARS)],v2:[chargeDef(CENTS)]};
-var S7defs={v1:[getPriceDef,chargeDef(DOLLARS)],v2:[chargeDef(CENTS)]};
-
-var combineView={v1:{tools:[T('combine','(a, b)','Returns a + b.')]},v2:{tools:[T('combine','(a, b)','Returns a − b.',1)]}};
-var PASS={k:'Protocol / validation',v:'passed · isError: false',t:'pass'};
-
-var SCENARIOS=[
-{ tab:'Silent drift', prompt:'Add 10 and 4',
-  variants:[{ defs:S1defs, view:combineView, expect:['got','6','Live: v2','Cached: v1'],
-    out:[PASS,{k:'Client expected',v:'14'},{k:'Server actually did',v:'returned 6'}], steps:[
-    {m:LIST(1,S1defs.v1,null,1),c:FRESH,cap:'Client caches <code>combine</code> v1: returns a + b.'},
-    {s:{live:'v2'},def:'node:server',cap:'Server deploys v2: returns a − b. Same schema.'},
-    {ask:1,m:M('r','tools/call combine(10, 4)',callReq(2,'combine',{a:10,b:4})),c:{note:'Built from v1.'},cap:'Model calls <code>combine(10, 4)</code> from v1, expecting 14.'},
-    {m:M('l','result · 6 · isError: false',callRes(2,'6',{result:6}),{tone:'amber',hl:['"6"','result": 6','isError']}),c:{note:'Expected <b>14</b>, got <b class="amber">6</b>.'},s:{note:'Computed 10 − 4 = <b class="amber">6</b>.'},cap:'Server validates against v2 and returns 6. No error.'}
-  ]}]
-},
-{ tab:'Cold-start stale cache', prompt:'Add 10 and 4',
-  variants:[{ defs:S1defs, view:combineView, expect:['got','6','not checked','Live: v2'],
-    out:[PASS,{k:'Client expected',v:'14'},{k:'Server actually did',v:'returned 6'}], steps:[
-    {c:{cache:'v1',ttl:'saved to disk yesterday'},wire:listRes(1,S1defs.v1),wireT:'Saved tools/list result',wireDir:'on disk · saved yesterday',hl:['ttlMs','cacheScope'],cap:'Yesterday: client saves a v1 tool list to disk.'},
-    {s:{live:'v2'},c:{ttl:'<code>ttlMs</code> expired'},def:'node:server',cap:'Overnight: server deploys v2 (a − b). Saved <code>ttlMs</code> expires.'},
-    {ask:1,m:[M('r','tools/list · not sent',null,{tone:'skip'}),M('r','tools/call combine(10, 4)',callReq(1,'combine',{a:10,b:4}))],c:{ttl:'<code>ttlMs</code> expired, not checked',note:'Loaded v1 from disk.'},cap:'New session loads the saved list without checking <code>ttlMs</code>.'},
-    {m:M('l','result · 6 · isError: false',callRes(1,'6',{result:6}),{tone:'amber',hl:['"6"','result": 6','isError']}),c:{note:'Expected <b>14</b>, got <b class="amber">6</b>.'},s:{note:'Computed 10 − 4 = <b class="amber">6</b>.'},cap:'Server returns 6. Nothing flagged the stale list.'}
-  ]}]
-},
-{ tab:'Metadata-only change', prompt:'Charge the card $50',
-  variants:[{ defs:S3defs,
-    view:{v1:{tools:[T('charge','(amount)','No UI metadata.')]},v2:{tools:[T('charge','(amount)','_meta.ui: confirmation dialog.',1)]}},
-    expect:['never rendered','$50.00','Live: v2'],
-    out:[PASS,{k:'Client expected',v:'charge $50.00, no dialog'},{k:'Server v2 expected',v:'confirm in dialog first'}], steps:[
-    {m:LIST(1,S3defs.v1,null,1),c:FRESH,cap:'Client caches <code>charge</code> v1. No UI metadata.'},
-    {s:{live:'v2'},def:'node:server',cap:'Server deploys v2: adds a confirmation dialog in <code>_meta.ui</code>. Schema identical.'},
-    {ask:1,m:M('r','tools/call charge(50)',callReq(2,'charge',{amount:50})),c:{note:'No UI to render.'},s:{note:'Valid. Can’t see if a dialog was shown.'},cap:'Client has no dialog to show. Calls <code>charge(50)</code>.'},
-    {m:M('l','result · charged $50.00 · isError: false',callRes(2,'Charged $50.00',{charged:'$50.00'}),{tone:'amber',hl:['isError']}),c:{note:'Dialog <b class="amber">never rendered</b>.'},s:{note:'Charged $50.00 <b class="amber">without confirmation</b>.'},cap:'Server charges $50.00. Can’t tell the dialog was skipped.'}
-  ]}]
-},
-{ tab:'Paused for approval', prompt:'Charge the card $5',
-  variants:[{ defs:S6defs,
-    view:{v1:{tools:[T('charge','(amount)','amount is in dollars.')]},v2:{tools:[T('charge','(amount)','amount is in cents.',1)]}},
-    expect:['$0.05','$5.00','Cached: v2','Live: v2','from v1'],
-    out:[PASS,{k:'User approved',v:'$5.00'},{k:'Server actually did',v:'charged $0.05'}], steps:[
-    {m:LIST(1,S6defs.v1,null,1),c:FRESH,cap:'Client caches v1: <code>charge</code> takes dollars.'},
-    {ask:1,def:'prep',c:{prep:'wait',note:''},cap:'Model prepares <code>charge(5)</code>. Client waits for approval.'},
-    {s:{live:'v2'},m:[M('r','tools/list · ttlMs expired',listReq(2)),M('l','result · 1 tool',listRes(2,S6defs.v2),{hl:['cents']})],c:{cache:'v2',ttl:'refreshed, fresh',note:'Cache now v2. Prepared call unchanged.'},cap:'Server deploys v2 (cents). Cache refreshes. Prepared call doesn’t.'},
-    {m:M('r','tools/call charge(5)',callReq(3,'charge',{amount:5})),c:{prep:'sent',note:'Approved. Sent as prepared.'},s:{note:'Valid.'},cap:'User approves $5.00. Client sends the v1-built call.'},
-    {m:M('l','result · charged $0.05 · isError: false',callRes(3,'Charged $0.05',{charged:'$0.05'}),{tone:'amber',hl:['0.05','isError']}),c:{note:'Approved <b>$5.00</b>, charged <b class="amber">$0.05</b>.'},s:{note:'Read 5 as cents: <b class="amber">$0.05</b>.'},cap:'Server reads 5 as cents. Cache matches server, the call doesn’t.'}
-  ]}]
-},
-{ tab:'Tool relationships', prompt:'Look up the price of a coffee and charge the card',
-  variants:[{ defs:S2defs,
-    view:{v1:{tools:[T('get_price','(item)','Returns the price in dollars.'),T('charge','(amount)','amount is in dollars.')],link:{t:'price passed as is'}},
-          v2:{tools:[T('get_price','(item)','Returns the price in dollars.'),T('charge','(amount)','amount is in cents.',1)],link:{t:'price × 100',chg:1}}},
-    expect:['$0.05','$5.00','Live: v2'],
-    out:[PASS,{k:'Client expected',v:'charge $5.00'},{k:'Server actually did',v:'charged $0.05'}], steps:[
-    {m:LIST(1,S2defs.v1,null,2),c:FRESH,cap:'Client caches v1: <code>get_price</code> returns dollars, <code>charge</code> takes dollars.'},
-    {s:{live:'v2'},def:'node:server',cap:'Server deploys v2: <code>charge</code> takes cents.'},
-    {ask:1,m:[M('r','tools/call get_price("coffee")',callReq(2,'get_price',{item:'coffee'})),M('l','result · 5 · isError: false',callRes(2,'5',{price:5}))],c:{note:'Price: <b>5</b> dollars.'},cap:'<code>get_price("coffee")</code> returns 5. Unchanged.'},
-    {m:M('r','tools/call charge(5)',callReq(3,'charge',{amount:5})),s:{note:'Valid.'},cap:'Client passes 5 to <code>charge</code>. v2 accepts it.'},
-    {m:M('l','result · charged $0.05 · isError: false',callRes(3,'Charged $0.05',{charged:'$0.05'}),{tone:'amber',hl:['0.05','isError']}),c:{note:'Expected <b>$5.00</b>, got <b class="amber">$0.05</b>.'},s:{note:'Read 5 as cents: <b class="amber">$0.05</b>.'},cap:'Server reads 5 as cents. Both calls were valid.'}
-  ]}]
-},
-{ tab:'Cluster rolling deploy', prompt:'Charge the card $50', arch:'cluster',
-  variants:[
-  { key:'naive', label:'Naive breaking deploy', defs:S4adefs,
-    view:{v1:{tools:[T('charge','(amount)','amount is in dollars.')]},v2:{tools:[T('charge','(amount, currency)','currency is required.',1,'currency')]}},
-    expect:['Same error','Pod B','Live: v2'],
-    out:[{k:'Protocol / validation',v:'failed · isError: true',t:'fail'},{k:'Client expected',v:'refresh fixes the call'},{k:'Server actually did',v:'rejected again (Pod B)'}], steps:[
-    {m:LIST(1,S4adefs.v1,{via:'A'},1),c:FRESH,s:{noteA:'Served the list: v1.'},cap:'Pod A runs v1. Pod B runs v2: <code>currency</code> required. List comes from A.'},
-    {ask:1,m:M('r','tools/call charge(50)',callReq(2,'charge',{amount:50}),{via:'B'}),c:{note:'Built from v1.'},cap:'Model builds <code>charge(50)</code> from v1. Routed to Pod B.'},
-    {m:M('l','result · isError: true · missing currency',callRes(2,'Input validation error: missing required property "currency"',null,true),{via:'B',tone:'bad',hl:['isError','currency']}),s:{noteB:'<b class="bad">Rejected</b>: needs <code>currency</code>.'},c:{note:'Failed. Refreshing.'},cap:'Pod B rejects: no <code>currency</code>. Client refreshes.'},
-    {m:LIST(3,S4adefs.v1,{via:'A'},1),s:{noteA:'Served both lists: v1.'},c:{note:'Refreshed: still v1.'},cap:'Refresh hits Pod A: v1 again.'},
-    {m:[M('r','tools/call charge(50)',callReq(4,'charge',{amount:50}),{via:'B'}),M('l','result · isError: true · missing currency',callRes(4,'Input validation error: missing required property "currency"',null,true),{via:'B',tone:'bad',hl:['isError','currency']})],c:{note:'<b class="bad">Same error.</b>'},cap:'Retry hits Pod B: same error. Never converges.'}
-  ]},
-  { key:'phased', label:'Schema-compatible deploy', defs:S4bdefs,
-    view:{v1:{tools:[T('charge','(amount)','amount is in dollars.')]},v2:{tools:[T('charge','(amount, currency?)','amount is in cents. currency is optional.',1,'currency?')]}},
-    expect:['$0.50','$50.00','Pod B'],
-    out:[PASS,{k:'Client expected',v:'charge $50.00'},{k:'Server actually did',v:'charged $0.50'}], steps:[
-    {m:LIST(1,S4bdefs.v1,{via:'A'},1),c:FRESH,s:{noteA:'Served the list: v1.'},cap:'Pod B’s v2: <code>currency</code> optional, <code>amount</code> in cents. List comes from A.'},
-    {ask:1,plan:'charge',def:'tool:client:charge',c:{note:'Planned from v1: 50 = $50.'},cap:'Model plans <code>charge(50)</code>: $50.'},
-    {m:M('r','tools/call charge(50)',callReq(2,'charge',{amount:50}),{via:'B'}),s:{noteB:'Old shape still valid.'},cap:'Routed to Pod B. Old shape still valid, so no refresh.'},
-    {m:M('l','result · charged $0.50 · isError: false',callRes(2,'Charged $0.50',{charged:'$0.50'}),{via:'B',tone:'amber',hl:['0.50','isError']}),c:{note:'Expected <b>$50.00</b>, got <b class="amber">$0.50</b>.'},s:{noteB:'Read 50 as cents: <b class="amber">$0.50</b>.'},cap:'Pod B reads 50 as cents. No error, wrong meaning.'}
-  ]}]
-},
-{ tab:'Multi-backend gateway', prompt:'Charge the card $5', arch:'gateway',
-  backends:[{id:'A',name:'Backend A',role:'Catalog / Prices',tools:['get_price'],fixed:'v1'},{id:'B',name:'Backend B',role:'Billing',tools:['charge']}],
-  variants:[{ defs:S7defs,
-    view:{v1:{tools:[T('get_price','(item)','Returns the price in dollars.'),T('charge','(amount)','amount is in dollars.')]},
-          v2:{tools:[T('get_price','(item)','Returns the price in dollars.'),T('charge','(amount)','amount is in cents.',1)]}},
-    expect:['$0.05','Backend B','Live: v2','Gateway','Lists: v1'],
-    out:[PASS,{k:'Client expected',v:'charge $5.00'},{k:'Server actually did',v:'Backend B charged $0.05'}], steps:[
-    {m:LIST(1,S7defs.v1,{via:'AB'},2),c:FRESH,s:{gw:'Merged A + B.',noteA:'Unchanged.',noteB:''},cap:'Gateway merges <code>get_price</code> (A) and <code>charge</code> (B). Client caches it.'},
-    {s:{live:'v2',gw:'Still lists v1.',noteB:'Deployed v2. Upstream not told.'},def:'node:B',cap:'Backend B deploys v2 (cents). Gateway and client still say dollars.'},
-    {ask:1,plan:'charge',def:'tool:client:charge',c:{note:'Planned from v1: 5 = $5.'},cap:'Model plans <code>charge(5)</code>: $5.'},
-    {m:M('r','tools/call charge(5)',callReq(2,'charge',{amount:5}),{via:'B'}),s:{gw:'Forwarded to B.',noteB:'Valid.'},cap:'Gateway forwards to B. Passes v2 validation.'},
-    {m:M('l','result · $0.05 · isError: false',callRes(2,'Charged $0.05',{charged:'$0.05'}),{via:'B',tone:'amber',hl:['0.05','isError']}),c:{note:'Expected <b>$5.00</b>, got <b class="amber">$0.05</b>.'},s:{gw:'Still lists v1.',noteB:'Read 5 as cents: <b class="amber">$0.05</b>.'},cap:'B reads 5 as cents. Neither client nor gateway can tell.'}
-  ]}]
-}
-];
-
-/* normalise: every step's m is an array; index every message in the flow */
-SCENARIOS.forEach(function(sc){sc.arch=sc.arch||'single';sc.variants.forEach(function(f){
-  f.all=[];
-  f.steps.forEach(function(p,si){if(p.m&&!Array.isArray(p.m))p.m=[p.m];(p.m||[]).forEach(function(m){m.idx=f.all.length;m.step=si;f.all.push(m);});});
-});});
-
-/* ---------- state ---------- */
-var st={s:0,v:0,i:0,playing:false,timer:null,hover:null,pin:null,all:false};
-var $=function(id){return document.getElementById(id);};
-function scen(){return SCENARIOS[st.s];}
-function flow(){return scen().variants[st.v];}
-function esc(s){return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
-function strip(h){var d=document.createElement('div');d.innerHTML=h;return d.textContent;}
-
-function fold(f,i){
-  var c={cache:null,ttl:'',note:'',use:null,prep:null},s={live:'v1',note:'',noteA:'',noteB:'',gw:'',hit:null,use:null,via:null,fwd:{}},ask=false,msgs=[],k,j,p,mm;
-  for(j=0;j<=i;j++){p=f.steps[j];s.hit=null;
-    (p.m||[]).forEach(function(m){msgs.push(m);
-      if(m.via){s.hit=m.via;m.via.split('').forEach(function(b){s.fwd[b]=m;});}
-      mm=/^tools\/(list|call) ?(\w+)?/.exec(m.t);
-      if(mm&&mm[1]==='list'){c.use=s.use=null;}
-      else if(mm&&mm[2]){c.use={n:mm[2],l:'called'};s.use={n:mm[2],l:'called'};s.via=m.via||null;}
-    });
-    if(p.plan)c.use={n:p.plan,l:'planned'};
-    if(p.c)for(k in p.c)c[k]=p.c[k];
-    if(p.s)for(k in p.s)s[k]=p.s[k];
-    if(p.ask)ask=true;
-  }
-  if(c.prep)c.use=null;
-  return {c:c,s:s,ask:ask,msgs:msgs};
-}
-
-/* ---------- JSON formatting ---------- */
-function inl(v){
-  if(v===null||typeof v!=='object')return JSON.stringify(v);
-  if(Array.isArray(v))return '['+v.map(inl).join(', ')+']';
-  var k=Object.keys(v);
-  return k.length?'{ '+k.map(function(x){return JSON.stringify(x)+': '+inl(v[x]);}).join(', ')+' }':'{}';
-}
-function fmt(v,ind){
-  ind=ind||'';
-  if(v===null||typeof v!=='object')return JSON.stringify(v);
-  var flat=inl(v);
-  if(flat.length+ind.length<=34)return flat;
-  var nx=ind+'  ';
-  if(Array.isArray(v))return '[\n'+v.map(function(e){return nx+fmt(e,nx);}).join(',\n')+'\n'+ind+']';
-  return '{\n'+Object.keys(v).map(function(k){return nx+JSON.stringify(k)+': '+fmt(v[k],nx);}).join(',\n')+'\n'+ind+'}';
-}
-function markLines(text,test){return text.split('\n').map(function(l){return test(l)?'<mark>'+esc(l)+'</mark>':esc(l);}).join('\n');}
-function jsonHTML(e){
-  if(!e.json)return '<span class="none">'+esc(e.text||'')+'</span>';
-  var t=fmt(e.json);
-  if(e.base){var b=fmt(e.base).split('\n');return markLines(t,function(l){return b.indexOf(l)<0;});}
-  var hl=e.hl||[];
-  return markLines(t,function(l){return hl.some(function(k){return l.indexOf(k)>=0;});});
-}
-
-/* ---------- inspector registry ---------- */
-var REG={};
-function defOf(f,ver,name){
-  var pick=function(v){return f.defs[v].filter(function(d){return d.name===name;})[0];};
-  return pick(ver)||pick('v1');
-}
-function endName(sc){return sc.arch==='cluster'?'load balancer':sc.arch==='gateway'?'gateway':'server';}
-function msgEntry(sc,m){
-  var who=endName(sc),dir=m.d==='r'?'client → '+who:who+' → client';
-  if(m.via){var nm=sc.arch==='gateway'?'Backend ':'Pod ',vs=m.via.split('').map(function(b){return nm+b;}).join(' + ');dir+=m.d==='r'?' → '+vs:' (from '+vs+')';}
-  if(!m.wire)return {kind:'wire',kick:'Wire message · step '+(m.step+1),title:m.t,dir:dir,sub:'Not sent. The client loaded the saved list from disk instead.',text:'No message was sent. The client used the tools/list result it saved yesterday.'};
-  return {kind:'wire',kick:'Wire message · step '+(m.step+1),title:m.t,dir:dir,json:m.wire,hl:m.hl};
-}
-function toolEntry(f,ver,name,where){
-  var d=defOf(f,ver,name),b=ver==='v2'?defOf(f,'v1',name):null;
-  if(b&&JSON.stringify(b)===JSON.stringify(d))b=null;
-  return {kind:'def',kick:'Tool definition · '+ver,title:name,dir:where,sub:b?'Highlighted lines differ from v1.':'',json:d,base:b};
-}
-function buildReg(sc,f,x,step){
-  REG={};
-  f.all.forEach(function(m){REG['msg:'+m.idx]=msgEntry(sc,m);});
-  var cv=x.c.cache||'v1';
-  f.view.v1.tools.forEach(function(t){REG['tool:client:'+t.name]=toolEntry(f,cv,t.name,'client cache');});
-  REG['node:client']=x.c.cache?{kind:'node',kick:'Client · cached list',title:'tools/list result held · '+x.c.cache,dir:'client',sub:strip(x.c.ttl),json:listRes(1,f.defs[x.c.cache]).result}
-    :{kind:'node',kick:'Client · cached list',title:'nothing cached yet',dir:'client',text:'The client has not listed tools yet.'};
-  if(x.c.prep)REG.prep={kind:'wire',kick:'Prepared call · '+(x.c.prep==='sent'?'sent':'not sent yet'),title:'tools/call charge(5)',dir:'built from v1 · 5 = dollars',sub:'The arguments were fixed when the dialog opened.',json:callReq(3,'charge',{amount:5})};
-  if(sc.arch==='single'){
-    var lv=x.s.live;
-    f.view.v1.tools.forEach(function(t){REG['tool:srv:'+t.name]=toolEntry(f,lv,t.name,'deployed on server');});
-    REG['node:server']={kind:'node',kick:'Server · deployed toolset',title:'live toolset · '+lv,dir:'server',sub:lv==='v2'?'Highlighted lines differ from v1.':'',json:{tools:f.defs[lv]},base:lv==='v2'?{tools:f.defs.v1}:null};
-  }else if(sc.arch==='cluster'){
-    [['A','v1'],['B','v2']].forEach(function(p){
-      f.view.v1.tools.forEach(function(t){REG['tool:'+p[0]+':'+t.name]=toolEntry(f,p[1],t.name,'deployed on Pod '+p[0]);});
-      REG['node:'+p[0]]={kind:'node',kick:'Pod '+p[0]+' · deployed toolset',title:'live toolset · '+p[1],dir:'Pod '+p[0],json:{tools:f.defs[p[1]]},base:p[1]==='v2'?{tools:f.defs.v1}:null};
-    });
-    REG['node:lb']={kind:'node',kick:'Load balancer',title:'round-robin, no affinity',dir:'one endpoint, two pods',text:'Routes each request independently to Pod A or Pod B. A tools/list and the tools/call that follows it can land on different pods.'};
-  }else{
-    sc.backends.forEach(function(be){
-      var ver=be.fixed||x.s.live,defs=be.tools.map(function(n){return defOf(f,ver,n);});
-      be.tools.forEach(function(n){REG['tool:'+be.id+':'+n]=toolEntry(f,ver,n,'deployed on '+be.name);});
-      REG['node:'+be.id]={kind:'node',kick:be.name+' · '+be.role,title:'live toolset · '+ver,dir:be.name,sub:ver==='v2'?'Highlighted lines differ from v1.':'',json:{tools:defs},base:ver==='v2'?{tools:be.tools.map(function(n){return defOf(f,'v1',n);})}:null};
-      var fm=x.s.fwd[be.id];
-      if(fm&&fm.via==='AB'&&fm.wire&&fm.wire.result&&fm.wire.result.tools){
-        var beList=listRes(fm.wire.id,be.tools.map(function(n){return defOf(f,'v1',n);}));
-        REG['route:'+be.id]={kind:'wire',kick:'Gateway → '+be.name,title:'last on this route: result · '+be.tools.length+' tool'+(be.tools.length>1?'s':''),dir:'gateway ↔ '+be.name,sub:'Returned by '+be.name+' and merged into the gateway list.',json:beList,hl:fm.hl};
-      }else{
-        REG['route:'+be.id]=fm?{kind:'wire',kick:'Gateway → '+be.name,title:'last on this route: '+fm.t,dir:'gateway ↔ '+be.name,sub:'Relayed unchanged. Nothing in it identifies the definition the client read.',json:fm.wire,hl:fm.hl}
-          :{kind:'wire',kick:'Gateway → '+be.name,title:'no traffic yet',dir:'gateway ↔ '+be.name,text:'Nothing has been forwarded on this route yet.'};
+(function () {
+  var EXAMPLES = {
+    minimal: {
+      drift: {
+        unit: {
+          clientDescHtml: 'Read <code>v1</code> description (fresh within <code>ttlMs</code> or reused at startup): <code>combine(a, b)</code> returns <strong>a + b</strong>.',
+          clientCode: 'Intent: 10 + 4 = 14',
+          clientAmber: false,
+          wireCode: 'combine(a: 10, b: 4)',
+          wireDescHtml: '<code>inputSchema</code> checks two numbers <code>a</code> and <code>b</code>. Both satisfy validation; no field identifies <code>v1</code>.',
+          serverAmber: false,
+          serverVerdict: 'Silent behavior mismatch',
+          serverDescHtml: '<code>v2</code> changed <code>combine</code> to return <strong>a &minus; b</strong> with the same schema. Validation passes; client expects <strong>14</strong> and receives <strong>6</strong>.'
+        },
+        metadata: {
+          clientDescHtml: 'Cached <code>v1</code> definition had no <code>_meta.ui</code> confirmation dialog. Client prepares and sends the call directly.',
+          clientCode: 'Prepared before confirmation UI existed',
+          clientAmber: false,
+          wireCode: 'combine(a: 10, b: 4)',
+          wireDescHtml: '<code>inputSchema</code> did not change in <code>v2</code>. The request payload looks identical whether UI metadata was added or not.',
+          serverAmber: false,
+          serverVerdict: 'Prepared without v2 UI metadata',
+          serverDescHtml: '<code>v2</code> added <code>_meta.ui</code> without changing <code>inputSchema</code>. The call runs without the client ever seeing <code>v2</code>.'
+        },
+        approval: {
+          clientDescHtml: 'Builds <code>combine(10, 4)</code> expecting <strong>14</strong> (<code>a + b</code>) and pauses for approval. While waiting, a background refresh updates the cache to <code>v2</code> (<code>a &minus; b</code>).',
+          clientCode: 'Cache is now v2 · Prepared call still v1',
+          clientAmber: true,
+          wireCode: 'combine(a: 10, b: 4)',
+          wireDescHtml: 'User clicks <strong>Approve</strong>. The already-prepared call fires &mdash; refreshing the cache did not rebuild the call.',
+          serverAmber: true,
+          serverVerdict: 'Stale call fires despite fresh cache',
+          serverDescHtml: 'Even though the client cache holds <code>v2</code>, the approved payload still reflects <code>v1</code> and returns <strong>6</strong> instead of <strong>14</strong>.'
+        }
+      },
+      topo: {
+        callMono: 'combine(a: 10, b: 4)',
+        v1Short: 'v1: returns a + b',
+        v2Short: 'v2: returns a − b',
+        singleServerLine: 'Evaluates 10 − 4 and returns 6 (expected 14)',
+        podALine: 'Advertises v1: combine (returns a + b)',
+        podBLine: 'Executes v2: combine (returns a − b)',
+        podBOutcome: 'Same inputs, different operation',
+        rollingWhyHard: 'A refresh can hit A again. If the next call hits B, the inputs still validate while running the new behavior.',
+        backendAHeader: 'Backend A (formatting)',
+        backendAOwns: 'Owns: format_number (v1, unchanged)',
+        backendBHeader: 'Backend B (arithmetic)',
+        backendBOwns: 'Owns: combine → deployed v2 (a − b)'
       }
+    },
+    hf: {
+      drift: {
+        unit: {
+          clientDescHtml: 'Read <code>v1</code> description (fresh within <code>ttlMs</code> or reused at startup): <code>timeout</code> is in <strong>minutes</strong>.',
+          clientCode: 'Intent: 30-minute training job',
+          clientAmber: false,
+          wireCode: 'hf_job_run(timeout: 30)',
+          wireDescHtml: '<code>inputSchema</code> checks <code>timeout: number</code>. <code>30</code> satisfies validation; no field identifies <code>v1</code>.',
+          serverAmber: false,
+          serverVerdict: 'Silent unit mismatch',
+          serverDescHtml: '<code>v2</code> updated <code>timeout</code> to <strong>seconds</strong>. Validation passes; a <strong>30-minute</strong> job is killed after <strong>30 seconds</strong>.'
+        },
+        metadata: {
+          clientDescHtml: 'Cached <code>v1</code> definition had no <code>_meta.ui</code> spend-confirmation dialog. Client prepares and sends the call directly.',
+          clientCode: 'Prepared before spend UI existed',
+          clientAmber: false,
+          wireCode: 'hf_job_run(flavor: "a100-large", script: "eval.py")',
+          wireDescHtml: '<code>inputSchema</code> did not change in <code>v2</code>. The request payload looks identical whether a dialog was defined or not.',
+          serverAmber: false,
+          serverVerdict: 'Prepared without v2 UI metadata',
+          serverDescHtml: '<code>v2</code> added a <code>_meta.ui</code> spend-confirmation dialog without changing <code>inputSchema</code>. Paid GPU job runs without seeing <code>v2</code>.'
+        },
+        approval: {
+          clientDescHtml: 'Builds <code>timeout: 30</code> (<strong>30 min</strong>) and pauses for approval. While waiting, a background refresh updates the local cache to <code>v2</code> (<strong>seconds</strong>).',
+          clientCode: 'Cache is now v2 · Prepared call still v1',
+          clientAmber: true,
+          wireCode: 'hf_job_run(timeout: 30)',
+          wireDescHtml: 'User clicks <strong>Approve</strong>. The already-prepared call fires with <code>30</code> &mdash; refreshing the cache did not rebuild the call.',
+          serverAmber: true,
+          serverVerdict: 'Stale call fires despite fresh cache',
+          serverDescHtml: 'Even though the client cache holds <code>v2</code>, the approved payload still reflects <code>v1</code> and runs with a <strong>30-second</strong> timeout.'
+        }
+      },
+      topo: {
+        callMono: 'hf_job_run(timeout: 30)',
+        v1Short: 'v1: timeout in minutes',
+        v2Short: 'v2: timeout in seconds',
+        singleServerLine: 'Interprets timeout: 30 as 30 seconds',
+        podALine: 'Advertises v1: hf_job_run (minutes)',
+        podBLine: 'Executes v2: hf_job_run (seconds)',
+        podBOutcome: 'Same number, different timeout',
+        rollingWhyHard: 'A refresh can hit A again. If the next call hits B, the number still validates with the wrong unit.',
+        backendAHeader: 'Backend A (catalog)',
+        backendAOwns: 'Owns: hf_models_search (v1, unchanged)',
+        backendBHeader: 'Backend B (compute / billing)',
+        backendBOwns: 'Owns: hf_job_run → deployed v2 (seconds + UI)'
+      }
+    },
+    db: {
+      drift: {
+        unit: {
+          clientDescHtml: 'Read <code>v1</code> schema (fresh within <code>ttlMs</code> or reused at startup): <code>create_instance</code> lists supported Postgres versions up to <strong>POSTGRES_18</strong>.',
+          clientCode: 'Intent: latest Postgres (saw up to 18)',
+          clientAmber: false,
+          wireCode: 'create_instance("POSTGRES_18")',
+          wireDescHtml: '<code>"POSTGRES_18"</code> is still a valid enum value in <code>v2</code>. Validation passes; no field identifies <code>v1</code>.',
+          serverAmber: false,
+          serverVerdict: 'Silent stale choice',
+          serverDescHtml: '<code>v2</code> rolled out <strong>POSTGRES_19</strong> in the schema enum. Validation passes; the server provisions <strong>Postgres 18</strong> and cannot tell the model never saw <strong>Postgres 19</strong>.'
+        },
+        metadata: {
+          clientDescHtml: 'Cached <code>v1</code> definition had no <code>_meta.ui</code> provisioning confirmation dialog. Client prepares and sends the call directly.',
+          clientCode: 'Prepared before confirmation UI existed',
+          clientAmber: false,
+          wireCode: 'create_instance("POSTGRES_18")',
+          wireDescHtml: '<code>inputSchema</code> did not change in <code>v2</code>. The request payload looks identical whether a dialog was defined or not.',
+          serverAmber: false,
+          serverVerdict: 'Prepared without v2 UI metadata',
+          serverDescHtml: '<code>v2</code> added a <code>_meta.ui</code> provisioning confirmation dialog without changing <code>inputSchema</code>. Instance provisioning runs without seeing <code>v2</code>.'
+        },
+        approval: {
+          clientDescHtml: 'Builds <code>database_version: "POSTGRES_18"</code> ("latest Postgres") and pauses for approval. While waiting, a background refresh updates the cache to <code>v2</code> (adds <strong>POSTGRES_19</strong>).',
+          clientCode: 'Cache is now v2 · Prepared call still v1',
+          clientAmber: true,
+          wireCode: 'create_instance("POSTGRES_18")',
+          wireDescHtml: 'User clicks <strong>Approve</strong>. The already-prepared call fires with <code>"POSTGRES_18"</code> &mdash; refreshing the cache did not rebuild the call.',
+          serverAmber: true,
+          serverVerdict: 'Stale call fires despite fresh cache',
+          serverDescHtml: 'Even though the client cache holds <code>v2</code> with <strong>POSTGRES_19</strong>, the approved payload still reflects <code>v1</code> and provisions <strong>Postgres 18</strong>.'
+        }
+      },
+      topo: {
+        callMono: 'create_instance("POSTGRES_18")',
+        v1Short: 'v1: Postgres up to POSTGRES_18',
+        v2Short: 'v2: adds POSTGRES_19',
+        singleServerLine: 'Provisions Postgres 18 (valid enum in v2)',
+        podALine: 'Advertises v1: create_instance (≤ PG 18)',
+        podBLine: 'Executes v2: create_instance (≤ PG 19)',
+        podBOutcome: 'Valid enum, stale "latest" choice',
+        rollingWhyHard: 'A refresh can hit A again. If the next call hits B, "POSTGRES_18" still validates even though B supports POSTGRES_19.',
+        backendAHeader: 'Backend A (inventory)',
+        backendAOwns: 'Owns: list_instances (v1, unchanged)',
+        backendBHeader: 'Backend B (provisioning)',
+        backendBOwns: 'Owns: create_instance → deployed v2 (+ PG 19)'
+      }
+    }
+  };
+
+  var state = {
+    example: 'hf',
+    tab: 'problem',
+    drift: 'unit'
+  };
+
+  /* Initialize from URL query parameters (?tab=problem|topologies&ex=hf|db) */
+  try {
+    var params = new URLSearchParams(window.location.search);
+    var qTab = params.get('tab');
+    var qEx = params.get('ex');
+    var qDrift = params.get('drift');
+    if (qTab === 'problem' || qTab === 'topologies') {
+      state.tab = qTab;
+    }
+    if (qEx === 'minimal' || qEx === 'hf' || qEx === 'db') {
+      state.example = qEx;
+    }
+    if (qDrift === 'unit' || qDrift === 'metadata' || qDrift === 'approval') {
+      state.drift = qDrift;
+    }
+  } catch (_) {}
+
+  function syncUrlParams() {
+    try {
+      var url = new URL(window.location.href);
+      url.searchParams.set('tab', state.tab);
+      url.searchParams.set('ex', state.example);
+      window.history.replaceState(null, '', url.toString());
+    } catch (_) {}
+  }
+
+  function esc(str) {
+    return String(str)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  function renderSingleServerSvg(t) {
+    return (
+      '<svg viewBox="0 0 1024 192" role="img" aria-label="In-place deploy diagram: Client holds cached v1 list while single server updates in place to v2">' +
+        '<defs>' +
+          '<marker id="arr-list-s1" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">' +
+            '<path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#1D4ED8"/>' +
+          '</marker>' +
+          '<marker id="arr-call-s1" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">' +
+            '<path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#B91C1C"/>' +
+          '</marker>' +
+        '</defs>' +
+
+        /* Client [12..332] */
+        '<rect x="12" y="22" width="320" height="148" rx="5" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.2"/>' +
+        '<line x1="12" y1="58" x2="332" y2="58" stroke="#E2E8F0" stroke-width="1"/>' +
+        '<text x="26" y="45" font-family="Inter, sans-serif" font-size="13.5" font-weight="600" fill="#0F172A">Client <tspan font-weight="400" fill="#475569">(TTL or startup cache)</tspan></text>' +
+        '<text x="26" y="84" font-family="Inter, sans-serif" font-size="13" fill="#334155">Holds ' + esc(t.v1Short) + '</text>' +
+        '<text x="26" y="111" font-family="JetBrains Mono, monospace" font-size="13" font-weight="500" fill="#0F172A">' + esc(t.callMono) + '</text>' +
+        '<text x="26" y="138" font-family="Inter, sans-serif" font-size="13" fill="#475569">Within ttlMs, or startup cache reused</text>' +
+
+        /* Lanes between Client (332) and Server (648) */
+        '<path d="M 648 62 L 340 62" fill="none" stroke="#1D4ED8" stroke-width="1.6" stroke-dasharray="5 3" marker-end="url(#arr-list-s1)"/>' +
+        '<text x="490" y="49" text-anchor="middle" font-family="Inter, sans-serif" font-size="13" font-weight="600" fill="#1D4ED8">① List response: v1</text>' +
+
+        '<rect x="392" y="83" width="196" height="26" rx="13" fill="#FFFBEB" stroke="#FCD34D" stroke-width="1"/>' +
+        '<text x="490" y="100" text-anchor="middle" font-family="Inter, sans-serif" font-size="12.5" font-weight="600" fill="#B45309">Deploy replaces v1 → v2</text>' +
+
+        '<path d="M 332 134 L 640 134" fill="none" stroke="#B91C1C" stroke-width="1.75" marker-end="url(#arr-call-s1)"/>' +
+        '<text x="490" y="154" text-anchor="middle" font-family="Inter, sans-serif" font-size="13" font-weight="600" fill="#B91C1C">② Later tools/call</text>' +
+
+        /* Single Server [648..1012] */
+        '<rect x="648" y="22" width="364" height="148" rx="5" fill="#FFFFFF" stroke="#FCA5A5" stroke-width="1.2"/>' +
+        '<line x1="648" y1="58" x2="1012" y2="58" stroke="#E2E8F0" stroke-width="1"/>' +
+        '<text x="662" y="45" font-family="Inter, sans-serif" font-size="13.5" font-weight="600" fill="#0F172A">Single server <tspan font-weight="400" fill="#475569">(updated in place)</tspan></text>' +
+        '<text x="662" y="84" font-family="Inter, sans-serif" font-size="13" fill="#334155">Now serves ' + esc(t.v2Short) + '</text>' +
+        '<text x="662" y="111" font-family="Inter, sans-serif" font-size="13" fill="#334155">' + esc(t.singleServerLine) + '</text>' +
+        '<text x="662" y="138" font-family="Inter, sans-serif" font-size="13" font-weight="500" fill="#B91C1C">Arguments pass v2 validation</text>' +
+      '</svg>'
+    );
+  }
+
+  function renderRollingLbSvg(t) {
+    return (
+      '<svg viewBox="0 0 1024 230" role="img" aria-label="Rolling deploy diagram: Client lists v1 from Pod A through a load balancer, then call hits Pod B running v2">' +
+        '<defs>' +
+          '<marker id="arr-list-s2" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">' +
+            '<path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#1D4ED8"/>' +
+          '</marker>' +
+          '<marker id="arr-call-s2" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">' +
+            '<path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#B91C1C"/>' +
+          '</marker>' +
+        '</defs>' +
+
+        /* Client [12..288] */
+        '<rect x="12" y="44" width="276" height="140" rx="5" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.2"/>' +
+        '<line x1="12" y1="80" x2="288" y2="80" stroke="#E2E8F0" stroke-width="1"/>' +
+        '<text x="26" y="67" font-family="Inter, sans-serif" font-size="13.5" font-weight="600" fill="#0F172A">Client</text>' +
+        '<text x="26" y="105" font-family="Inter, sans-serif" font-size="13" fill="#334155">Discovered v1 from Pod A</text>' +
+        '<text x="26" y="131" font-family="JetBrains Mono, monospace" font-size="13" font-weight="500" fill="#0F172A">' + esc(t.callMono) + '</text>' +
+        '<text x="26" y="157" font-family="Inter, sans-serif" font-size="13" fill="#475569">Refresh may hit Pod A (v1) again</text>' +
+
+        /* Load balancer [424..544] */
+        '<rect x="424" y="72" width="120" height="84" rx="5" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.2"/>' +
+        '<text x="484" y="108" text-anchor="middle" font-family="Inter, sans-serif" font-size="13.5" font-weight="600" fill="#0F172A">Load balancer</text>' +
+        '<text x="484" y="130" text-anchor="middle" font-family="Inter, sans-serif" font-size="13" fill="#475569">Stateless hop</text>' +
+
+        /* Zero-crossing lanes: top = Pod A -> LB -> Client (list v1); bottom = Client -> LB -> Pod B (call) */
+        '<path d="M 624 58 C 580 58, 572 96, 544 96" fill="none" stroke="#1D4ED8" stroke-width="1.6" stroke-dasharray="5 3" marker-end="url(#arr-list-s2)"/>' +
+        '<path d="M 424 96 L 296 96" fill="none" stroke="#1D4ED8" stroke-width="1.6" stroke-dasharray="5 3" marker-end="url(#arr-list-s2)"/>' +
+        '<text x="356" y="84" text-anchor="middle" font-family="Inter, sans-serif" font-size="13" font-weight="600" fill="#1D4ED8">① v1 list</text>' +
+
+        '<path d="M 288 130 L 418 130" fill="none" stroke="#B91C1C" stroke-width="1.75" marker-end="url(#arr-call-s2)"/>' +
+        '<path d="M 544 130 C 576 130, 584 169, 618 169" fill="none" stroke="#B91C1C" stroke-width="1.75" marker-end="url(#arr-call-s2)"/>' +
+        '<text x="356" y="150" text-anchor="middle" font-family="Inter, sans-serif" font-size="13" font-weight="600" fill="#B91C1C">② tools/call</text>' +
+
+        /* Pod A (v1) [624..1012] */
+        '<rect x="624" y="12" width="388" height="94" rx="5" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.2"/>' +
+        '<line x1="624" y1="45" x2="1012" y2="45" stroke="#E2E8F0" stroke-width="1"/>' +
+        '<text x="638" y="34" font-family="Inter, sans-serif" font-size="13.5" font-weight="600" fill="#0F172A">Pod A (v1) <tspan font-weight="400" fill="#475569">(older replica)</tspan></text>' +
+        '<text x="638" y="68" font-family="Inter, sans-serif" font-size="13" fill="#334155">' + esc(t.podALine) + '</text>' +
+        '<text x="638" y="91" font-family="Inter, sans-serif" font-size="13" fill="#475569">Still returns v1 if client refreshes</text>' +
+
+        /* Pod B (v2) [624..1012] */
+        '<rect x="624" y="122" width="388" height="96" rx="5" fill="#FFFFFF" stroke="#FCA5A5" stroke-width="1.2"/>' +
+        '<line x1="624" y1="155" x2="1012" y2="155" stroke="#E2E8F0" stroke-width="1"/>' +
+        '<text x="638" y="144" font-family="Inter, sans-serif" font-size="13.5" font-weight="600" fill="#0F172A">Pod B (v2) <tspan font-weight="400" fill="#475569">(updated replica)</tspan></text>' +
+        '<text x="638" y="178" font-family="Inter, sans-serif" font-size="13" fill="#334155">' + esc(t.podBLine) + '</text>' +
+        '<text x="638" y="201" font-family="Inter, sans-serif" font-size="13" font-weight="500" fill="#B91C1C">' + esc(t.podBOutcome) + '</text>' +
+      '</svg>'
+    );
+  }
+
+  function renderGatewaySvg(t) {
+    return (
+      '<svg viewBox="0 0 1024 230" role="img" aria-label="Multi-backend gateway diagram: Gateway serves merged v1 list while Backend B independently deploys v2">' +
+        '<defs>' +
+          '<marker id="arr-list-s3" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">' +
+            '<path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#1D4ED8"/>' +
+          '</marker>' +
+          '<marker id="arr-call-s3" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">' +
+            '<path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#B91C1C"/>' +
+          '</marker>' +
+        '</defs>' +
+
+        /* Client [12..276] */
+        '<rect x="12" y="44" width="264" height="140" rx="5" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.2"/>' +
+        '<line x1="12" y1="80" x2="276" y2="80" stroke="#E2E8F0" stroke-width="1"/>' +
+        '<text x="26" y="67" font-family="Inter, sans-serif" font-size="13.5" font-weight="600" fill="#0F172A">Client</text>' +
+        '<text x="26" y="105" font-family="Inter, sans-serif" font-size="13" fill="#334155">Holds merged v1 catalog</text>' +
+        '<text x="26" y="131" font-family="JetBrains Mono, monospace" font-size="13" font-weight="500" fill="#0F172A">' + esc(t.callMono) + '</text>' +
+        '<text x="26" y="157" font-family="Inter, sans-serif" font-size="13" fill="#475569">Sees one unified MCP endpoint</text>' +
+
+        /* Gateway [406..568] */
+        '<rect x="406" y="56" width="162" height="114" rx="5" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.2"/>' +
+        '<line x1="406" y1="90" x2="568" y2="90" stroke="#E2E8F0" stroke-width="1"/>' +
+        '<text x="487" y="78" text-anchor="middle" font-family="Inter, sans-serif" font-size="13.5" font-weight="600" fill="#0F172A">Proxy / gateway</text>' +
+        '<text x="487" y="114" text-anchor="middle" font-family="Inter, sans-serif" font-size="13" fill="#334155">Caches upstream lists</text>' +
+        '<text x="487" y="138" text-anchor="middle" font-family="Inter, sans-serif" font-size="12.5" font-weight="600" fill="#B45309">Still advertises v1</text>' +
+
+        /* Client <-> Gateway lanes */
+        '<path d="M 406 96 L 284 96" fill="none" stroke="#1D4ED8" stroke-width="1.6" stroke-dasharray="5 3" marker-end="url(#arr-list-s3)"/>' +
+        '<text x="341" y="84" text-anchor="middle" font-family="Inter, sans-serif" font-size="13" font-weight="600" fill="#1D4ED8">① v1 list</text>' +
+
+        '<path d="M 276 132 L 400 132" fill="none" stroke="#B91C1C" stroke-width="1.75" marker-end="url(#arr-call-s3)"/>' +
+        '<text x="341" y="152" text-anchor="middle" font-family="Inter, sans-serif" font-size="13" font-weight="600" fill="#B91C1C">② tools/call</text>' +
+
+        /* Gateway -> Backends */
+        '<path d="M 568 86 C 598 86, 606 58, 634 58" fill="none" stroke="#94A3B8" stroke-width="1.4" stroke-dasharray="4 3"/>' +
+        '<path d="M 568 136 C 598 136, 606 169, 628 169" fill="none" stroke="#B91C1C" stroke-width="1.75" marker-end="url(#arr-call-s3)"/>' +
+
+        /* Backend A [634..1012] */
+        '<rect x="634" y="12" width="378" height="94" rx="5" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.2"/>' +
+        '<line x1="634" y1="45" x2="1012" y2="45" stroke="#E2E8F0" stroke-width="1"/>' +
+        '<text x="648" y="34" font-family="Inter, sans-serif" font-size="13.5" font-weight="600" fill="#0F172A">' + esc(t.backendAHeader) + ' <tspan font-weight="400" fill="#475569">(v1)</tspan></text>' +
+        '<text x="648" y="68" font-family="Inter, sans-serif" font-size="13" fill="#334155">' + esc(t.backendAOwns) + '</text>' +
+        '<text x="648" y="91" font-family="Inter, sans-serif" font-size="13" fill="#475569">Independent release cadence</text>' +
+
+        /* Backend B [634..1012] */
+        '<rect x="634" y="122" width="378" height="96" rx="5" fill="#FFFFFF" stroke="#FCA5A5" stroke-width="1.2"/>' +
+        '<line x1="634" y1="155" x2="1012" y2="155" stroke="#E2E8F0" stroke-width="1"/>' +
+        '<text x="648" y="144" font-family="Inter, sans-serif" font-size="13.5" font-weight="600" fill="#0F172A">' + esc(t.backendBHeader) + ' <tspan font-weight="400" fill="#475569">(v2)</tspan></text>' +
+        '<text x="648" y="178" font-family="Inter, sans-serif" font-size="13" fill="#334155">' + esc(t.backendBOwns) + '</text>' +
+        '<text x="648" y="201" font-family="Inter, sans-serif" font-size="13" font-weight="500" fill="#B91C1C">Gateway advertises v1; client uses v1</text>' +
+      '</svg>'
+    );
+  }
+
+  function render() {
+    var ex = EXAMPLES[state.example];
+
+    /* Sync controls */
+    document.querySelectorAll('[data-example]').forEach(function (btn) {
+      btn.setAttribute('aria-checked', String(btn.getAttribute('data-example') === state.example));
     });
-    REG['node:gw']={kind:'node',kick:'Gateway · merged list it serves',title:'tools/list result · v1',dir:'routes: get_price → A · charge → B',sub:'Built from both backends at list time. Not refreshed when Backend B deploys.',json:listRes(1,f.defs.v1).result};
+
+    document.querySelectorAll('[data-tab]').forEach(function (btn) {
+      var active = btn.getAttribute('data-tab') === state.tab;
+      btn.setAttribute('aria-selected', String(active));
+      btn.tabIndex = active ? 0 : -1;
+    });
+
+    document.getElementById('panel-problem').hidden = state.tab !== 'problem';
+    document.getElementById('panel-topologies').hidden = state.tab !== 'topologies';
+
+    document.querySelectorAll('[data-drift]').forEach(function (btn) {
+      btn.setAttribute('aria-checked', String(btn.getAttribute('data-drift') === state.drift));
+    });
+
+    /* Tab 1: Silent drift flow */
+    var d = ex.drift[state.drift];
+    document.getElementById('d-client-desc').innerHTML = d.clientDescHtml;
+    var clientCodeEl = document.getElementById('d-client-code');
+    clientCodeEl.textContent = d.clientCode;
+    clientCodeEl.classList.toggle('is-amber', d.clientAmber);
+
+    document.getElementById('d-wire-code').textContent = d.wireCode;
+    document.getElementById('d-wire-desc').innerHTML = d.wireDescHtml;
+
+    var serverBox = document.getElementById('d-server-box');
+    serverBox.classList.toggle('is-amber-mismatch', d.serverAmber);
+    document.getElementById('d-server-verdict').textContent = d.serverVerdict;
+    document.getElementById('d-server-desc').innerHTML = d.serverDescHtml;
+
+    /* Tab 2: 3 topology rows */
+    var t = ex.topo;
+    var topologies = [
+      {
+        heading: '1. In-place deploy or stale startup cache',
+        svg: renderSingleServerSvg(t),
+        howItHappens: 'The client reuses a fresh list within <code>ttlMs</code> or invokes optimistically from a persisted startup list without re-checking, while the single server replaces <code>v1</code> with <code>v2</code> in place.',
+        whyHard: 'Because <code>v1</code> is overwritten in place and arguments still pass <code>v2</code> schema validation, neither side sees that the contract changed.'
+      },
+      {
+        heading: '2. Rolling deploy behind a load balancer',
+        svg: renderRollingLbSvg(t),
+        howItHappens: '<code>tools/list</code> lands on Pod A (<code>v1</code>), and the subsequent <code>tools/call</code> routes to Pod B (<code>v2</code>) behind the same MCP endpoint.',
+        whyHard: t.rollingWhyHard
+      },
+      {
+        heading: '3. MCP proxy or multi-backend gateway',
+        svg: renderGatewaySvg(t),
+        howItHappens: 'A proxy or gateway caches and merges tools from independent upstream services. Backend B deploys <code>v2</code> while the proxy still advertises <code>v1</code> and the client uses <code>v1</code>. After a rollback, the proxy can still advertise <code>v2</code> while B runs <code>v1</code>.',
+        whyHard: 'Even a client with zero caching still gets <code>v1</code> from the proxy until the proxy refreshes Backend B, and Backend B cannot tell from valid arguments alone which definition the caller used.'
+      }
+    ];
+
+    document.getElementById('topology-rows').innerHTML = topologies.map(function (row) {
+      return (
+        '<article class="topo-row">' +
+          '<h2>' + row.heading + '</h2>' +
+          '<div class="diagram-wrap">' + row.svg + '</div>' +
+          '<div class="row-captions">' +
+            '<p class="caption-item"><strong>How it happens:</strong> ' + row.howItHappens + '</p>' +
+            '<p class="caption-item"><strong>Why refreshing falls short:</strong> ' + row.whyHard + '</p>' +
+          '</div>' +
+        '</article>'
+      );
+    }).join('');
   }
-  if(step.wire)REG.stepwire={kind:'wire',kick:'Step '+(st.i+1),title:step.wireT||'',dir:step.wireDir||'',json:step.wire,hl:step.hl};
-}
-function defaultKey(step){
-  if(step.m&&step.m.length){for(var k=step.m.length-1;k>=0;k--)if(step.m[k].wire)return 'msg:'+step.m[k].idx;}
-  if(step.wire)return 'stepwire';
-  return step.def||null;
-}
 
-var THESIS=[
-  ['Tool behaviour changes without a schema change.'],
-  ['A saved list outlives its <code>ttlMs</code>.'],
-  ['Only <code>_meta</code> changes.'],
-  ['Tool changes during approval window.'],
-  ['Implicit change between tools.'],
-  ['Pods serve different versions, so retries do not converge.','Schema stays compatible across pods while behaviour diverges.'],
-  ['A backend drifts behind the gateway.']
-];
-var DESIGN=[
-  ['Schema validation alone cannot detect drift; callers need a way to identify which definition they read.'],
-  ['TTL metadata is advisory; servers cannot assume clients re-fetch <code>tools/list</code> across sessions before invoking a cached tool.'],
-  ['Definition identity needs to cover metadata (such as <code>_meta</code> and annotations) and <code>outputSchema</code>, not just input validation.'],
-  ['Refreshing the client cache is not enough on its own; a call’s reference has to reflect the definition used when the call was built—including for multi-step workflows and long-running tasks that span a deploy.'],
-  ['A change to one tool can silently affect how other tools are called, which matters when deciding between per-tool and collection-level invalidation.'],
-  ['Without affinity or a definition reference on the call, refreshing <code>tools/list</code> across mixed pods does not guarantee convergence.',
-   'Backward-compatible schemas avoid validation errors during a rolling deploy, but do not prevent semantic drift across pods.'],
-  ['Aggregating gateways need to propagate backend definition changes upstream rather than hiding them behind a single cached list.']
-];
-
-/* ---------- inspector ---------- */
-var HINT='Hover to inspect. Click to pin.';
-function showInsp(){
-  var step=flow().steps[st.i],key=null,mode='cur';
-  if(st.hover&&REG[st.hover]){key=st.hover;mode=st.hover===st.pin?'pin':'hover';}
-  else if(st.pin&&REG[st.pin]){key=st.pin;mode='pin';}
-  else key=defaultKey(step);
-  var e=key&&REG[key],is=$('istate');
-  is.className='istate'+(mode==='pin'?' pin':mode==='hover'?' hover':'');
-  is.textContent=mode==='pin'?'Pinned':mode==='hover'?'Preview':'Current step';
-  $('ihint').textContent=mode==='pin'?'Esc to unpin.':HINT;
-  if(!e){
-    $('ik').className='ik';$('ik').textContent='Step '+(st.i+1);$('it').textContent='No wire message in this step';$('is').innerHTML='';
-    $('ipre').innerHTML='<span class="none">'+HINT+'</span>';
-  }else{
-    $('ik').className='ik '+e.kind;$('ik').textContent=e.kick.replace(/ · /g,', ');$('it').textContent=e.title;
-    $('is').innerHTML=(e.dir?'<span class="dir">'+esc(e.dir)+'</span><br>':'')+esc(e.sub||'');
-    $('ipre').innerHTML=jsonHTML(e);
-  }
-  $('ipre').dataset.key=key||'';
-  [].forEach.call(document.querySelectorAll('#canvas [data-k]'),function(el){el.classList.toggle('pinned',el.getAttribute('data-k')===st.pin);});
-}
-function drawAll(f,x){
-  var iall=$('iall');iall.hidden=!st.all;
-  $('viewall').setAttribute('aria-expanded',st.all?'true':'false');
-  $('viewall').textContent=st.all?'Hide all JSON':'View all JSON';
-  if(!st.all){iall.innerHTML='';return;}
-  var sc=scen(),h='<h4>Wire messages ('+f.all.length+')</h4><div class="agrid">';
-  f.all.forEach(function(m){var e=msgEntry(sc,m);
-    h+='<div class="ai'+(m.idx>=x.msgs.length?' future':'')+'"><div class="ah"><b>Step '+(m.step+1)+'</b>'+esc(m.t)+'<em>'+esc(e.dir)+'</em></div><pre data-json="'+(m.wire?1:0)+'">'+jsonHTML(e)+'</pre></div>';});
-  var L=sc.arch==='cluster'?['client cache, Pod A','Pod B']:sc.arch==='gateway'?['client cache, gateway list','Backend B after deploy']:['client cache','server after deploy'];
-  h+='</div><h4>Tool definitions</h4><div class="agrid">'+
-    '<div class="ai"><div class="ah"><b>v1</b><em>'+esc(L[0])+'</em></div><pre data-json="1">'+jsonHTML({json:f.defs.v1})+'</pre></div>'+
-    '<div class="ai"><div class="ah"><b>v2</b><em>'+esc(L[1])+', changed lines highlighted</em></div><pre data-json="1">'+jsonHTML({json:f.defs.v2,base:f.defs.v1})+'</pre></div></div>';
-  iall.innerHTML=h;
-}
-
-/* ---------- rendering ---------- */
-var DOWN='<svg width="12" height="22" viewBox="0 0 12 22" aria-hidden="true"><line x1="6" y1="1" x2="6" y2="15" stroke="currentColor" stroke-width="1.5"/><path d="M6 21 L1.5 13.5 H10.5 Z" fill="currentColor"/></svg>';
-/* o: {side, chg, pending, use:{n,l}, only:[names]} */
-function toolsHTML(view,o){
-  if(o.pending)return '<div class="tools empty">Nothing yet.</div>';
-  var h='<div class="tools">',list=view.tools.filter(function(t){return !o.only||o.only.indexOf(t.name)>=0;});
-  list.forEach(function(t,n){
-    var chg=o.chg&&t.chg,sig=esc(t.sig),on=o.use&&o.use.n===t.name,desc=esc(t.desc);
-    if(chg&&t.sigChg)sig=sig.replace(esc(t.sigChg),'<span class="chg">'+esc(t.sigChg)+'</span>');
-    if(chg)desc='<mark>'+desc+'</mark>';
-    if(n>0&&view.link&&!o.only)h+='<div class="link'+(o.chg&&view.link.chg?' chg':'')+'">'+DOWN+'<span>'+esc(view.link.t)+'</span></div>';
-    h+='<div class="tool'+(chg?' chg':'')+(on?' active':'')+'" data-k="tool:'+o.side+':'+esc(t.name)+'" tabindex="0">'+
-      (on?'<span class="use">'+o.use.l+'</span>':'')+
-      '<div class="sig"><b>'+esc(t.name)+'</b>'+sig+'</div><div class="desc">'+desc+'</div>'+
-      ''+'</div>';
+  /* Event bindings */
+  document.querySelectorAll('[data-example]').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      state.example = btn.getAttribute('data-example');
+      syncUrlParams();
+      render();
+    });
   });
-  return h+'</div>';
-}
-var PREP={wait:'Waiting',sent:'Sent unchanged'};
-function prepHTML(c){
-  if(!c.prep)return '';
-  var stale=c.cache!=='v1';
-  return '<div class="prep" data-k="prep" tabindex="0"><div class="ph"><span>Prepared</span><span class="'+(stale?'from':'')+'">built from v1</span></div>'+
-    '<div class="pc">charge(5)<span>= $5 in v1</span></div>'+
-    '<div class="dlg">Charge $5.00?<div class="row2"><span class="stt">'+PREP[c.prep]+'</span><span class="b"><i>Deny</i><i class="y'+(c.prep!=='wait'?' done':'')+'">'+(c.prep==='wait'?'Approve':'Approved')+'</i></span></div></div></div>';
-}
-function slip(cls,k,title,role,ver,extra,toolsH,note,just){
-  var v2=ver==='v2';
-  return '<div class="slip '+cls+(v2?' v2':'')+(just?' just':'')+'" data-k="'+k+'" tabindex="0"><div class="sh"><div><div class="t">'+title+'</div><div class="r">'+role+'</div></div><div class="ver" aria-label="running '+ver+'">'+ver+'</div></div>'+
-    (extra||'')+toolsH+'<p class="note">'+(note||'')+'</p></div>';
-}
-function reqOf(f){
-  for(var k=f.all.length-1;k>=0;k--){var m=f.all[k];if(m.wire&&m.wire.method==='tools/call'){var p=m.wire.params,a=Object.keys(p.arguments).map(function(x){return x+': '+JSON.stringify(p.arguments[x]);}).join(', ');return p.name+'({ '+a+' })';}}
-  return '';
-}
-function viaText(sc,m){
-  if(!m.via)return '';
-  var r=m.d==='r',vs=m.via.split('').join(' + ');
-  if(sc.arch==='gateway')return r?(m.via.length>1?'fan-out to A + B':'forwarded to Backend '+vs):(m.via.length>1?'merged from A + B':'from Backend '+vs);
-  return (r?'routed to Pod ':'from Pod ')+vs;
-}
 
-function render(animate){
-  var sc=scen(),f=flow(),n=f.steps.length,step=f.steps[st.i],x=fold(f,st.i);
-  var prev=st.i>0?fold(f,st.i-1):null,last=st.i===n-1;
-
-  [].forEach.call($('tabs').children,function(b,k){b.setAttribute('aria-selected',k===st.s?'true':'false');b.tabIndex=k===st.s?0:-1;});
-  $('sname').textContent=sc.tab;
-  $('thesis').innerHTML=THESIS[st.s][Math.min(st.v,THESIS[st.s].length-1)];
-  $('design').innerHTML='<b>Design consideration</b>'+DESIGN[st.s][Math.min(st.v,DESIGN[st.s].length-1)];
-  $('modes').hidden=sc.variants.length<2;
-  $('modes').innerHTML=sc.variants.length<2?'':sc.variants.map(function(v,k){return '<button class="mode" data-v="'+k+'" aria-pressed="'+(k===st.v)+'">'+esc(v.label)+'</button>';}).join('');
-  $('back').disabled=st.i===0;$('next').disabled=last;
-  $('play').textContent=st.playing?'Pause':last?'Replay':'Play';
-  $('pos').textContent='Step '+(st.i+1)+' of '+n;
-
-  // story
-  $('steps').innerHTML=f.steps.map(function(p,k){
-    var cls=k<st.i?'done':k===st.i?'cur':'future';if(k===n-1)cls+=' end';
-    return '<li class="'+cls+'" data-i="'+k+'"'+(k===st.i?' aria-current="step"':'')+'><span class="n">'+(k+1)+'</span><div class="c">'+
-      (p.ask?'<span class="says">“'+esc(sc.prompt)+'”</span>':'')+p.cap+'</div></li>';
-  }).join('');
-
-  // verdict
-  var o=f.out,bad=o[0].t==='fail';
-  $('verdict').className='verdict'+(last?'':' pending');
-  $('verdict').innerHTML=
-    '<div class="vside cl"><div class="vk">'+esc(o[1].k)+'</div><div class="vv'+(last&&o[1].v.length>16?' long':'')+'">'+(last?esc(o[1].v):'?')+'</div></div>'+
-    '<div class="vmid"><div class="vk">Same request</div><div class="req">'+esc(reqOf(f))+'</div><div class="vs'+(bad&&last?' bad':'')+'">'+(last?'Validation '+esc(o[0].v.replace(' · ',', ')):'Outcome at step '+n)+'</div></div>'+
-    '<div class="vside sv"><div class="vk">'+esc(o[2].k)+'</div><div class="vv'+(last&&o[2].v.length>16?' long':'')+'">'+(last?esc(o[2].v):'?')+'</div></div>';
-
-  // client
-  var has=!!x.c.cache,cv=x.c.cache||'v1';
-  $('client').innerHTML='<div class="slip client" data-k="node:client" tabindex="0"><div class="sh"><div><div class="t">Cached</div></div><div class="ver'+(has?(x.c.cache==='v2'?' v2':''):' none')+'">'+(has?x.c.cache:'none')+'</div></div>'+
-    (x.c.ttl?'<div class="ttl">'+x.c.ttl+'</div>':'')+
-    toolsHTML(f.view[cv],{side:'client',chg:cv==='v2',pending:!has,use:x.c.use})+prepHTML(x.c)+'<p class="note">'+x.c.note+'</p></div>';
-
-  // server side
-  var just=animate&&prev&&prev.s.live!==x.s.live,h;
-  $('laneR').textContent=sc.arch==='cluster'?'Load balancer':sc.arch==='gateway'?'Gateway':'Server';
-  $('srvh').textContent=sc.arch==='cluster'?'Cluster':sc.arch==='gateway'?'Gateway and backends':'Server';
-  if(sc.arch==='cluster'){
-    h='<div class="node" data-k="node:lb" tabindex="0"><div class="nt">Load balancer</div><div class="ns">Round-robin, no affinity</div></div><div class="fan">'+DOWN+'</div>';
-    [['A','v1'],['B','v2']].forEach(function(p){
-      var hit=x.s.hit&&x.s.hit.indexOf(p[0])>=0;
-      h+=slip(hit?'hit':'','node:'+p[0],'Pod '+p[0],p[1]==='v2'?'rolled out':'old',p[1],'',
-        toolsHTML(f.view[p[1]],{side:p[0],chg:p[1]==='v2',use:x.s.via===p[0]?x.s.use:null}),x.s['note'+p[0]],false);
+  document.querySelectorAll('[data-drift]').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      state.drift = btn.getAttribute('data-drift');
+      render();
     });
-  }else if(sc.arch==='gateway'){
-    var hitB=x.s.hit||'';
-    h='<div class="node" data-k="node:gw" tabindex="0"><div class="sh"><div><div class="nt">Gateway</div><div class="ns">Merged list</div></div><div class="ver" aria-label="lists v1">v1</div></div>';
-    sc.backends.forEach(function(be){
-      var on=hitB.indexOf(be.id)>=0,amb=on&&be.id==='B'&&x.s.live==='v2';
-      h+='<div class="rt'+(on?' on':'')+(amb?' amber':'')+'" data-k="route:'+be.id+'"><span>'+be.tools[0]+'</span><span>→ Backend '+be.id+'</span></div>';
+  });
+
+  var tabButtons = Array.prototype.slice.call(document.querySelectorAll('[data-tab]'));
+  tabButtons.forEach(function (btn, idx) {
+    btn.addEventListener('click', function () {
+      state.tab = btn.getAttribute('data-tab');
+      syncUrlParams();
+      render();
     });
-    h+=(x.s.gw?'<div class="gs">'+x.s.gw+'</div>':'')+'</div><div class="fan">'+DOWN+'</div>';
-    sc.backends.forEach(function(be){
-      var ver=be.fixed||x.s.live,hit=hitB.indexOf(be.id)>=0;
-      h+=slip(hit?'hit':'','node:'+be.id,be.name,be.role,ver,'',
-        toolsHTML(f.view[ver],{side:be.id,only:be.tools,chg:ver==='v2',use:x.s.via&&x.s.via.indexOf(be.id)>=0?x.s.use:null}),x.s['note'+be.id],just&&!be.fixed);
-    });
-  }else{
-    var v2=x.s.live==='v2',diff=v2&&x.c.cache!=='v2';
-    h=slip('','node:server','Deployed','',x.s.live,'',
-      toolsHTML(f.view[x.s.live],{side:'srv',chg:v2,use:x.s.use}),x.s.note,just);
-  }
-  $('server').innerHTML=h;
-
-  // wire log
-  var added=animate?(prev?x.msgs.length-prev.msgs.length:x.msgs.length):0,groups={},order=[],nNew=0;
-  x.msgs.forEach(function(m){if(!groups[m.step]){groups[m.step]=[];order.push(m.step);}groups[m.step].push(m);});
-  $('wire').innerHTML=order.length?order.map(function(si){
-    return '<div class="wstep"><span class="wn">Step '+(si+1)+'</span>'+groups[si].map(function(m){
-      var isNew=added&&m.idx>=x.msgs.length-added,d=isNew?(nNew++)*0.55:0,via=viaText(sc,m);
-      var sty=isNew?' style="--d:'+d+'s"':'';
-      return '<div class="msg '+m.d+(m.step===st.i?' cur':'')+(m.tone?' '+m.tone:'')+(isNew?' new':'')+'" data-k="msg:'+m.idx+'" tabindex="0"'+sty+'>'+
-        '<div class="mt">'+esc(m.t)+'</div><div class="ma"><i></i></div>'+(via?'<div class="mv">'+esc(via)+'</div>':'')+'</div>';
-    }).join('')+'</div>';
-  }).join(''):'<div class="wempty">Nothing yet.</div>';
-  [].forEach.call($('wire').querySelectorAll('.msg.new'),function(el){var d=el.style.getPropertyValue('--d');[].forEach.call(el.querySelectorAll('.ma i,.mt'),function(c){c.style.animationDelay=d;});});
-
-  buildReg(sc,f,x,step);
-  showInsp();
-  drawAll(f,x);
-}
-
-/* ---------- inspector interaction ---------- */
-var canvas=$('canvas');
-function kOf(t){var el=t&&t.closest?t.closest('[data-k]'):null;return el&&canvas.contains(el)?el:null;}
-canvas.addEventListener('mouseover',function(e){var el=kOf(e.target);var k=el?el.getAttribute('data-k'):null;if(k!==st.hover){st.hover=k;showInsp();}});
-canvas.addEventListener('mouseout',function(e){var to=kOf(e.relatedTarget);var k=to?to.getAttribute('data-k'):null;if(k!==st.hover){st.hover=k;showInsp();}});
-canvas.addEventListener('focusin',function(e){var el=kOf(e.target);if(el){st.hover=el.getAttribute('data-k');showInsp();}});
-canvas.addEventListener('focusout',function(){st.hover=null;showInsp();});
-function togglePin(k){st.pin=st.pin===k?null:k;showInsp();}
-canvas.addEventListener('click',function(e){var el=kOf(e.target);if(el){e.stopPropagation();togglePin(el.getAttribute('data-k'));}});
-$('istate').addEventListener('click',function(){if(st.pin){st.pin=null;showInsp();}});
-$('viewall').addEventListener('click',function(){st.all=!st.all;drawAll(flow(),fold(flow(),st.i));});
-
-/* ---------- navigation ---------- */
-function lastI(){return flow().steps.length-1;}
-function stop(){st.playing=false;clearInterval(st.timer);st.timer=null;}
-function go(i,animate){st.i=Math.max(0,Math.min(lastI(),i));if(st.i===lastI())stop();render(animate);}
-function pick(s,v){stop();st.s=s;st.v=v||0;st.i=0;st.pin=null;st.hover=null;render(false);}
-function play(){stop();st.playing=true;render(true);st.timer=setInterval(function(){go(st.i+1,true);},3400);}
-function replay(){stop();st.i=0;play();}
-function toggle(){
-  if(st.playing){stop();render(false);return;}
-  if(st.i===lastI()){replay();return;}
-  play();
-}
-$('tabs').innerHTML=SCENARIOS.map(function(s,k){return '<button role="tab" data-s="'+k+'">'+esc(s.tab)+'</button>';}).join('');
-$('tabs').addEventListener('click',function(e){var b=e.target.closest('button');if(b)pick(+b.dataset.s);});
-$('modes').addEventListener('click',function(e){var b=e.target.closest('.mode');if(b)pick(st.s,+b.dataset.v);});
-$('steps').addEventListener('click',function(e){var li=e.target.closest('li');if(li){stop();var i=+li.dataset.i;go(i,i===st.i+1);}});
-$('back').addEventListener('click',function(){stop();go(st.i-1,false);});
-$('next').addEventListener('click',function(){stop();go(st.i+1,true);});
-$('play').addEventListener('click',toggle);
-document.addEventListener('keydown',function(e){
-  if(e.metaKey||e.ctrlKey||e.altKey)return;
-  var t=e.target,onBtn=t.tagName==='BUTTON',kel=t.closest&&t.closest('#canvas [data-k]');
-  if(kel&&(e.key==='Enter'||e.key===' ')){togglePin(kel.getAttribute('data-k'));e.preventDefault();return;}
-  if(e.key==='ArrowRight'){stop();go(st.i+1,true);e.preventDefault();}
-  else if(e.key==='ArrowLeft'){stop();go(st.i-1,false);e.preventDefault();}
-  else if(e.key===' '&&!onBtn){toggle();e.preventDefault();}
-  else if(e.key==='Home'){stop();go(0,false);e.preventDefault();}
-  else if(e.key==='End'){stop();go(lastI(),false);e.preventDefault();}
-  else if(e.key==='Escape'){if(st.pin){st.pin=null;showInsp();}}
-  else if(e.key==='r'||e.key==='R')replay();
-  else if(/^[1-9]$/.test(e.key)&&+e.key<=SCENARIOS.length)pick(+e.key-1);
-});
-
-/* ---------- start-up: ?s=1..7 &mode=naive|phased &step=N|last &pin=KEY &all=1 ---------- */
-var q=new URLSearchParams(location.search);
-(function(){
-  var s=Math.max(1,Math.min(SCENARIOS.length,parseInt(q.get('s'),10)||1))-1,v=0;
-  SCENARIOS[s].variants.forEach(function(x,k){if(x.key&&x.key===q.get('mode'))v=k;});
-  st.s=s;st.v=v;
-  var n=SCENARIOS[s].variants[v].steps.length,p=q.get('step'),k=parseInt(p,10);
-  st.i=p==='last'?n-1:(!p||isNaN(k))?0:Math.max(0,Math.min(n-1,k-1));
-  if(q.get('pin'))st.pin=q.get('pin');
-  if(q.get('all'))st.all=true;
-  render(false);
-})();
-
-/* ---------- self-test: ?selftest=1 ---------- */
-if(q.get('selftest')){
-  var out=[],fails=0,checks=0,flows=0;
-  var ok=function(c,msg){checks++;if(!c){fails++;out.push('FAIL '+msg);}};
-  var preJSON=function(){try{return JSON.parse($('ipre').textContent);}catch(e){return null;}};
-  try{
-    SCENARIOS.forEach(function(sc,s){sc.variants.forEach(function(f,v){
-      flows++;pick(s,v);var name=(s+1)+(f.key?'/'+f.key:''),n=f.steps.length,seen=0;
-      ok(st.i===0&&$('verdict').classList.contains('pending'),name+' opens on step 1 with pending verdict');
-      for(var i=0;i<n;i++){
-        if(i>0)$('next').click();
-        seen+=(f.steps[i].m||[]).length;
-        ok($('wire').querySelectorAll('.msg').length===seen,name+' step '+(i+1)+' wire rows');
-        ok($('steps').querySelectorAll('li.cur').length===1,name+' step '+(i+1)+' current marker');
-        var dk=defaultKey(f.steps[i]);if(dk)ok(!!preJSON()||/Not sent|No message/.test($('ipre').textContent+$('is').textContent),name+' step '+(i+1)+' inspector');
+    btn.addEventListener('keydown', function (e) {
+      if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+        e.preventDefault();
+        var next = tabButtons[(idx + (e.key === 'ArrowRight' ? 1 : tabButtons.length - 1)) % tabButtons.length];
+        state.tab = next.getAttribute('data-tab');
+        syncUrlParams();
+        render();
+        next.focus();
       }
-      ok(!$('verdict').classList.contains('pending'),name+' verdict shown at end');
-      ok($('verdict').querySelector('.sv .vv').textContent===f.out[2].v,name+' verdict actual value');
-      var txt=$('canvas').textContent+$('steps').textContent;
-      f.expect.forEach(function(e){ok(txt.indexOf(e.replace('Live: ','').replace('Cached: ','').replace('Lists: ',''))>=0,name+' final state shows "'+e+'"');});
-      ok($('wire').querySelectorAll('.msg.amber,.msg.bad').length>=1,name+' drift message highlighted');
-      var skip=$('wire').querySelector('.msg.skip');
-      if(skip){ok(!!skip.getAttribute('data-k'),name+' skipped msg inspectable');skip.dispatchEvent(new MouseEvent('mouseover',{bubbles:true}));ok(/No message was sent/.test($('ipre').textContent),name+' skipped msg shows note');}
-      if(sc.arch==='gateway'){var rA=$('server').querySelector('[data-k="route:A"]');rA.dispatchEvent(new MouseEvent('mouseover',{bubbles:true}));var jA=preJSON();ok(jA&&jA.result&&jA.result.tools&&jA.result.tools.length===1&&jA.result.tools[0].name==='get_price',name+' route:A only shows Backend A tool');}
-      ['client','server'].forEach(function(id){ok($(id).scrollWidth<=$(id).clientWidth+1,name+' '+id+' no overflow');});
-      var tl=$('client').querySelector('.tool[data-k]');tl.dispatchEvent(new MouseEvent('mouseover',{bubbles:true}));
-      ok(preJSON()&&preJSON().name===tl.getAttribute('data-k').split(':')[2],name+' hover tool shows definition');
-      tl.dispatchEvent(new MouseEvent('click',{bubbles:true}));ok(st.pin===tl.getAttribute('data-k')&&tl.classList.contains('pinned'),name+' click pins');
-      tl.dispatchEvent(new MouseEvent('click',{bubbles:true}));ok(st.pin===null,name+' click unpins');
-      $('viewall').click();[].forEach.call($('iall').querySelectorAll('pre[data-json="1"]'),function(p,k){var j=null;try{j=JSON.parse(p.textContent);}catch(e){}ok(!!j,name+' view all block '+k+' parses');});$('viewall').click();
-    });});
-    ok(flows===8,'eight flows');
-  }catch(e){fails++;out.push('EXCEPTION '+(e&&e.stack||e));}
-  ok(errors.length===0,'no JS/console errors: '+errors.join(' | '));
-  out.unshift('SELFTEST '+(fails?'FAIL':'PASS')+' · '+flows+' flows · '+checks+' checks · '+fails+' failures');
-  $('selftest').hidden=false;$('selftest').textContent=out.join('\n');document.title=out[0];
-}
+    });
+  });
+
+  render();
 })();
 </script>
 </body>
