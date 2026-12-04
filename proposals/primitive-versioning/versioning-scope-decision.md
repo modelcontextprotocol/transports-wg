@@ -1,23 +1,39 @@
 # Decision: Versioning Scope
 
-- **Status:** Draft; no decision yet
+- **Status:** Draft — proposes collection tags as the base mechanism with
+  optional per-primitive tags as an additive optimization
 - **Authors:** [Kurtis Van Gent](https://github.com/kurtisvg), [Shaun
   Smith](https://github.com/evalstate), [Sam
   Morrow](https://github.com/SamMorrowDrums)
-- **Related:** [Problem statement](problem-statement.md), [Definition Tags
-  #57](https://github.com/modelcontextprotocol/transports-wg/pull/57)
+- **Related:** [Problem statement](problem-statement.md), [Interactive proposal
+  explainer](primitive-versioning-proposal.html), [Definition Tags
+  #57](https://github.com/modelcontextprotocol/transports-wg/pull/57), [List
+  Cache Unit #77](https://github.com/modelcontextprotocol/transports-wg/pull/77)
 
 A definition tag lets a client identify the advertised definitions it used to
-prepare a request. Should clients identify only the collection they discovered,
-or also the individual primitive they intend to use?
+prepare a request. Rather than treating collection-level tags and
+primitive-level tags as mutually exclusive options, this document frames them as
+**two composable layers**:
 
-Both options retain collection context so servers can signal additions and
-removals. Clients treat tags as opaque values. Collection-only tags need server
-history or mappings to identify changes to individual primitives. Primitive
-tags add discovery data and client bookkeeping. Field layout remains open.
+1. **Base mechanism — Collection tags:** An opaque `tag` on cacheable collection
+   responses (`tools/list`, `prompts/list`, `resources/list`,
+   `resources/templates/list`, `server/discover`, and extension list methods),
+   pinned when a request is prepared and echoed on invocations via `knownTags`.
+   This is the simplest complete solution: zero per-primitive discovery overhead
+   and one check per call.
+2. **Optional optimization — Per-primitive tags:** An optional `tag` on
+   individual primitives (`Tool`, `Prompt`, `Resource`, `ResourceTemplate`) plus
+   a single `primitiveTag` for the invoked primitive on the request (`O(1)` per
+   call, never all cached primitive tags). Servers with large, caller-filtered,
+   or multi-backend catalogs can add per-primitive tags so isolated edits do not
+   invalidate the entire collection or require server-side catalog history.
 
-The server's `Implementation.version` (`serverInfo`) cannot serve this role: it
-is optional diagnostic metadata for the server software, not a record of
+Clients treat all tags as opaque values. Exact wire names and error codes belong
+in the specification proposal, though illustrative spellings from `#57` appear
+below for clarity.
+
+The server's `Implementation.version` (`serverInfo`) cannot serve either role:
+it is optional diagnostic metadata for the server software, not a record of
 advertised definitions. Definitions can change dynamically, per caller, or
 behind a gateway without a server release, while unrelated code releases change
 the software version without changing any definitions.
@@ -27,249 +43,325 @@ the software version without changing any definitions.
 Tags are compared for the same service and primitive or collection, in the
 relevant caller context. Matching tags must identify the same covered
 definitions. For primitive tags to let a new instance recognize an unchanged
-tool, they must also stay stable across replicas and unrelated deployments.
-Deterministic content hashes or shared revision identifiers could provide both
-properties. Local counters risk assigning the same tag to different definitions;
-release-wide identifiers change tags even for unchanged primitives.
+tool without prior state, they must also stay stable across replicas and
+unrelated deployments. Deterministic content hashes or shared revision
+identifiers can provide both properties. Local counters risk assigning the same
+tag to different definitions; release-wide identifiers change tags even for
+unchanged primitives.
 
 A match establishes agreement only on what the tag covers. Coverage needs to
-account for advertised meaning, including descriptions that change an
-argument's units. A tag cannot detect behavior changes that the server leaves
-unadvertised. Permissions still need checking.
+account for advertised meaning, including descriptions that change an argument's
+units and metadata such as `_meta.ui`. A tag cannot detect behavior changes that
+the server leaves unadvertised, and caller permissions still need checking.
 
-A mismatch does not establish incompatibility. A new optional argument may
-leave old calls valid, even though the definition changed. Supporting those
-calls requires a compatibility policy under either option.
+A mismatch does not establish incompatibility. A new optional argument may leave
+older calls valid even though the definition changed. Supporting those calls
+requires a compatibility policy whether a server publishes collection tags alone
+or per-primitive tags as well.
 
-## Option 1: Collection tags only
+## Base mechanism: Collection tags
 
-`tools/list` returns `L1` for the complete list available to the caller,
-containing `search` and `publish_report`. Calls to either tool carry `L1`.
+In the base design, `tools/list` returns a single collection tag `L1` covering
+the complete list available to the caller (for example, `search` and
+`publish_report`). Calls to either tool carry `knownTags: { "tools/list": "L1" }`.
 
-The service adds a required argument to `publish_report`, changing the list to
-`L2`. A call carrying `L1` shows that the collection differs. To establish that
-`search` is unchanged, the server needs an earlier catalog, a compatibility
-index, or another way to interpret `L1`. Servers can share or precompute that
-information; they need not rebuild old catalogs on every call.
+When only collection tags are used, **any change to any advertised definition or
+collection membership changes the collection tag** (`L1 -> L2`). Suppose the
+service adds a required argument to `publish_report`, moving the list to `L2`:
 
-A new instance that knows only `L2` cannot make that distinction from `L1`
-alone. [#57's rollout
-example](https://github.com/modelcontextprotocol/transports-wg/blob/7c39cdb1a797e1240c9dea1830c05c7e0938a159/proposals/XXXX-definition-tags.md#rolling-deployment)
-suggests ignoring unknown tags to avoid repeated rejection. That avoids the
-rejection loop but skips the definition check.
+- A call carrying `L1` exposes that the client prepared the request against an
+  older catalog.
+- To tell whether an unchanged tool like `search` is still safe to run, the
+  server needs an earlier catalog, a compatibility index, or another way to
+  interpret `L1`. Servers can precompute or share that index; they need not
+  rebuild old catalogs on every call.
+- A stateless new replica that knows only `L2` cannot distinguish an unchanged
+  tool from a changed one using `L1` alone. [#57's rollout
+  example](https://github.com/modelcontextprotocol/transports-wg/blob/sep/definition-digests/proposals/XXXX-definition-tags.md#rolling-deployment)
+  notes that ignoring unknown tags avoids a rejection loop during a rolling
+  deploy, at the cost of skipping the drift check for unknown tags.
+- Even when the server accepts a call to `search` and marks `L1` stale, every
+  single-tool edit triggers a full `tools/list` refresh across callers of
+  unrelated tools.
 
-This is the scope proposed by
-[#57](https://github.com/modelcontextprotocol/transports-wg/blob/7c39cdb1a797e1240c9dea1830c05c7e0938a159/proposals/XXXX-definition-tags.md#the-tag-field).
-Its `knownTags` map carries collection and discovery tags, with no individual
-primitive tag.
+For small and medium catalogs—or servers that change catalogs infrequently or
+maintain a small compatibility map—collection tags alone are sufficient and add
+minimal discovery and client state. This is the scope proposed in
+[#57](https://github.com/modelcontextprotocol/transports-wg/blob/sep/definition-digests/proposals/XXXX-definition-tags.md#the-tag-field).
 
-## Option 2: Primitive tags plus collection context
+## Optional optimization: Per-primitive tags
 
-Each primitive has its own tag. In the same example, `search` has `S1` and
-`publish_report` has `P1`. Adding the required argument changes `P1` to `P2`,
-while `search` stays at `S1`.
+Per-primitive tags layer an optional `tag` onto individual definitions alongside
+the collection tag—for example, `search` carries `S1` and `publish_report`
+carries `P1`, while `tools/list` carries `L1`. On `tools/call` or `prompts/get`,
+the client sends both `knownTags` and the single invoked primitive's
+`primitiveTag` (never the tags of uninvoked cached primitives).
 
-An instance can recognize `S1` without knowing the old catalog. A mismatch
-between `P1` and `P2` still requires a compatibility decision. Recognizing
-`S1` also does not settle whether other instructions used to prepare the call
-can still be honored.
+### When each tag changes
 
-A `tools/call` or `prompts/get` would carry the invoked primitive's tag and
-collection or group context. It would not send every primitive tag in the
-client's cache. Collection tags still cover additions and empty lists; which
-group tags accompany a call remains open.
+For per-primitive tags to isolate unrelated callers from single-tool edits, the
+collection tag and primitive tags change for distinct reasons rather than
+hashing full primitive bodies into the collection tag on every edit:
 
-Discovery responses grow by one tag per tagged entry. A 64-character hex value
-in a `tag` field adds about 73 bytes per entry in compact JSON, or 730 kB for
-10,000 entries before compression. This is an example, not a required encoding.
+- **Change the collection tag (`L1 -> L2`) when membership or catalog-wide
+  selection changes:** A primitive is added, removed, or renamed, pagination
+  order changes, or cross-catalog instructions change. Unchanged primitives keep
+  their existing primitive tags (`S1`), so a new replica can verify `S1 == S1`
+  directly without catalog history while returning `staleTags: { "tools/list":
+  "L1" }` so the client refreshes lazily.
+- **Change primitive tags (`P1 -> P2`) when editing an individual primitive or
+  coupled group in place:** One primitive—or a coupled set of primitives that
+  share units, conventions, or untyped outputs—changes its schema, description,
+  or `_meta` without changing catalog membership. `L1` stays `L1`. Callers of
+  `search` (`L1`, `S1`) match both tags on the server and neither fail nor
+  re-fetch `tools/list`, while callers of `publish_report` (`L1`, `P1`) are
+  caught before execution (or accepted with a staleness hint if compatible).
 
-## Comparison
+**Cold-start trade-off and when to bump both:** Keeping `L1` unchanged during an
+in-place edit means a cold-start check that compares only collection `knownTags`
+(for example via `server/discover` or `subscriptions/listen`) will not detect
+that edit until the edited primitive is invoked or the collection is refreshed. When a
+description edit changes *whether* a model or caller would choose that primitive
+over others on cold start, the server should bump `L1 -> L2` as well.
 
-| Concern | Collection tags only | Primitive tags plus collection context |
+### Discovery size and refresh scope
+
+Discovery responses grow by one tag per tagged entry. For example, a
+64-character hex digest in a `tag` field adds roughly 73 bytes per entry in
+compact JSON (~730 kB for 10,000 tools before compression); shorter collision-
+resistant encodings reduce that overhead proportionally.
+
+Per-primitive tags allow finer call-time checks and avoid unnecessary refreshes,
+but do **not** introduce per-primitive fetch or delta RPCs. When a refresh is
+needed, the client still re-fetches the collection (`tools/list`), comparing
+both the collection tag and per-primitive tags on the cached entry.
+
+## Specification delta: Base vs. optimization
+
+| Protocol surface | Base: Collection tags only | + Optimization: Per-primitive tags |
 | --- | --- | --- |
-| Unknown collection tag, unchanged tool | Needs information about the old collection to recognize the unchanged tool. | Can compare the stable primitive tag directly. |
-| Changed primitive | Needs a compatibility decision or a compatible implementation. | Same. |
-| Added or removed primitives | Collection tags can signal a refresh. | Same. |
-| Discovery payload | One tag per collection response. | Also one tag per tagged primitive. |
-| Request payload | Collection and discovery tags. | Also the invoked primitive's tag; group context may grow. |
-| Client bookkeeping | Preserve collection context for each prepared call. | Also preserve the primitive's tag and its association with the definition. |
-| Supporting old calls | May retain catalogs, compatibility indexes, or old implementations. | Recognizing an unchanged primitive needs no old catalog. Changed primitives and other context may still need history or old implementations. |
+| **Discovery responses** (`tools/list`, `prompts/list`, …) | Optional `tag` on `CacheableResult` covering the collection (plus `server/discover`). | Also optional `tag` on `Tool`, `Prompt`, `Resource`, and `ResourceTemplate` (stripped if computing a collection digest). |
+| **Invocation request** (`params._meta`) | `knownTags` map (e.g. `{ "tools/list": "L1", "server/discover": "D1" }`) pinned at preparation time. | Same `knownTags`, plus `primitiveTag: "P1"` for the single invoked definition (`O(1)` per call). |
+| **Staleness hints & mismatch errors** (`result._meta`, `error.data`) | `staleTags: { "tools/list": "L1" \| null }` on accepted calls or mismatch rejections. | Also `stalePrimitive: { name, tag: "P1" }` when the invoked primitive changed while `L1` stayed `L1`. |
+| **Unchanged tool on a new replica** | Requires catalog history or a compatibility index if `L1` changed to `L2`. | Verified directly via stable `primitiveTag` (`S1 == S1`) with no prior catalog state. |
+| **Unrelated tool edit in a large catalog** | Bumps `L1 -> L2`; callers of untouched tools receive `staleTags` and re-list (or fail if `L1` is unknown). | `L1` stays `L1`; callers of untouched tools see `L1 == L1` and `S1 == S1` with zero churn. |
+| **Client bookkeeping & refresh** | Pin collection tags per prepared call; equal `listTag` means identical definitions. | Pin collection tags + invoked `primitiveTag`; still refresh via `tools/list`, comparing both `listTag` and `primitiveTags`. |
 
-Primitive tags allow finer checks, but do not provide individual retrieval or
-delta fetching. Under either option, refreshing may still require fetching a
-whole list.
+## Tag acquisition, staleness hints, and parallel calls
 
-## Cases that affect the choice
+A single invariant governs how clients learn tags under both layers:
+
+> **Clients obtain tags only by reading definitions** (`tools/list`,
+> `prompts/list`, `server/discover`, etc.). Error payloads and staleness hints
+> **never** carry the new tag (`L2` or `P2`)—they report only the outdated tag
+> that the request supplied (or `null` if a required tag was omitted).
+
+This invariant serves two purposes:
+
+1. **No blind retries:** Because an error never hands back `L2` or `P2`, a
+   client cannot swap the new tag into its old payload and retry without reading
+   the updated definition first.
+2. **Deduplicating parallel calls in flight:** Suppose an agent dispatches two
+   parallel calls prepared from `(L1, P1)` after a compatible server update to
+   `(L1, P2)`. Both calls succeed and both responses carry `stalePrimitive:
+   { name, tag: "P1" }`. If Call 1 finishes refreshing `tools/list` (updating
+   the cache to `(L1, P2)`) before Call 2's response arrives, the client only
+   needs one equality check: **refresh only if the cache still holds the
+   outdated tag named in the hint**. Because the cache now holds `P2 != P1`,
+   Call 2's hint is ignored. (Naming `P1` via `stalePrimitive` rather than
+   marking `L1` in `staleTags` is essential here: after Call 1 refreshes an
+   in-place edit, the cached collection tag is still `L1`, so `staleTags:
+   { "tools/list": "L1" }` on Call 2 would falsely match `L1 == L1` and trigger
+   a redundant `tools/list`.)
+
+## Why separate fields instead of a composite string
+
+Collection and primitive tags could theoretically be combined into one composite
+string on each primitive (such as `"L1:S1"`), echoed as a single field. Keeping
+them as **separate fields** (`knownTags` plus `primitiveTag`) is strictly
+simpler and avoids four structural problems:
+
+1. **Standalone collection tags are required anyway:** Empty lists, cross-page
+   pagination checks, and `server/discover` have no primitive entry on which to
+   hang `"L1:S1"`.
+2. **Membership edits rewrite every primitive tag:** Embedding `L1` inside each
+   tool's opaque tag repeats `L1` across all *N* tools and rewrites all *N*
+   primitive tags (`L1:S1 -> L2:S1`) whenever a single unrelated tool is added
+   or removed.
+3. **Collisions across shared groups:** In progressive-disclosure groups where
+   one tool appears in multiple groups with an identical definition, embedding
+   group tags produces conflicting strings (`A1:S1` vs. `B1:S1`) on the same
+   tool.
+4. **Gateway transparency and wire compatibility:** Separate fields let
+   list-only clients ignore primitive `tag`s, let list-only servers ignore
+   `primitiveTag`, and let gateways forward `primitiveTag` to an executing
+   backend without parsing opaque strings.
+
+## Design considerations across both layers
 
 ### Missing or ignored tags
 
 Server publication, client participation, and server enforcement are separate
-choices. A server may advertise a tag and later receive a call without one.
-That request does not identify which definition the client used.
+choices. A server may advertise tags (collection-only or collection plus
+per-primitive) and later receive a call without them. That request does not
+identify which definition the client used.
 
-Both options need to distinguish a missing tag from a supplied tag that cannot
-be honored. Accepting an untagged request, or ignoring a supplied tag, provides
-no guarantee from this mechanism that the operation honors the client's
-definition.
+Servers need to distinguish a missing tag from a supplied tag that cannot be
+honored. Accepting an untagged request, or ignoring a supplied tag, provides no
+guarantee from this mechanism that execution honors the client's definition.
 
 ### Prepared calls and execution
 
-A client must preserve the tags used to prepare a call, including while it
-waits for approval. A background cache refresh must not attach newer tags to
-the old call.
+A client must pin and preserve the tags used to prepare a call, including while
+the call waits for user approval. A background cache refresh must not overwrite
+an already-prepared call's pinned tags with newer tags from the cache.
 
-When enforcing tags, the service must honor the referenced definitions, route
-to an implementation that can, or reject before execution. A successful result
-with a refresh notice must not cause the client to repeat the operation.
-Rejection can prompt a refresh, but the client may need to rebuild the call,
-replan, or stop.
-
-Neither option guarantees progress during an incompatible rollout. Recognizing
-a mismatch does not create a compatible backend or make repeated retries useful.
-
-### Collection references and composite tags
-
-Primitive and collection references could use separate fields or one opaque
-string. With a composite value such as `L1-S1`, the server could compare the
-parts while the client returns the value unchanged. Hashing the parts together
-would lose that ability unless the server retained a mapping.
-
-A composite value changes whenever either part changes. The collection
-reference must also remain available for empty lists and page comparisons.
-
-A collection mismatch can prompt a refresh when a tool is missing. It does not
-prove that the missing name belonged to the earlier collection; distinguishing
-removal from an invented name may still require history.
+When enforcing tags, the service must honor the referenced definitions, route to
+an implementation that can, or reject **before** execution and side effects. A
+successful result carrying a staleness hint (`staleTags` or `stalePrimitive`)
+must not cause the client to replay the already-executed operation. Rejection
+can prompt a refresh, after which the client may rebuild the call, replan, or
+stop; recognizing a mismatch does not guarantee that a compatible backend exists
+during an in-flight rollout.
 
 ### Caller-specific lists and gateways
 
-A server that filters 500 tools by each caller's permissions may have many
-collection tags for one release. Checking a primitive tag avoids building the
-whole list just to compare the invoked definition. Collection freshness checks
-still have their own cost. Either design may benefit from cached catalogs or
-shared indexes.
+A server that filters 500 tools by caller permissions may produce many distinct
+collection tags for a single release. Per-primitive tags let the server verify
+the invoked definition directly without reconstructing that caller's filtered
+collection on every call; checking `knownTags` for list-level staleness on
+every call then becomes optional (or served from a cached index), while
+`cacheScope: "private"` keeps caller-specific lists isolated in caches.
 
-At a gateway, a deployment in backend A can change the combined list while
-backend B's tools stay unchanged. Primitive tags let B or the gateway compare
-B's definition directly. If the gateway rewrites names or schemas, it needs a
-mapping to the backend definitions.
+At a multi-backend gateway, a deployment in backend A can add or remove tools
+(changing the combined list tag `L1 -> L2`) while backend B's tools stay
+unchanged. Per-primitive tags let B or the gateway verify B's tool tag directly.
+If the gateway rewrites tool names or schemas, it must map its advertised
+primitive tags to the backend definitions.
 
-The check must apply to the implementation that executes the call. Checking a
-gateway's catalog and then dispatching to an incompatible backend does not
-protect execution. The backend must check the reference, or the gateway must
-ensure that the selected backend can honor it.
+In all topologies, verification must apply to the implementation that actually
+executes the call: checking a gateway's cached catalog and then dispatching to
+an updated, incompatible backend does not protect execution.
 
 ### Shared tools and group instructions
 
 In [Groups
-#19](https://github.com/modelcontextprotocol/progressive-disclosure-wg/blob/15b2a5cf919702ae95a591856525486c857b3ea5/seps/0000-progressive-disclosure-groups.md#placement-and-naming),
-`groups/get(name)` returns instructions, scoped definitions, and child-group
-references. A scoped tool can appear in several groups with an identical
-definition, and clients register it once.
+#19](https://github.com/modelcontextprotocol/progressive-disclosure-wg/pull/19),
+`groups/get(name)` returns group instructions, scoped definitions, and
+child-group references. A scoped tool can appear in multiple groups with an
+identical definition, and clients register it once.
 
 Suppose groups A and B both contain `search` at `S1`:
 
-| Change | Primitive tag | Group tags |
+| Change | `search` primitive tag | Group tags (`A`, `B`) |
 | --- | --- | --- |
-| Add another tool to A | Unchanged | A changes |
-| Change the shared `search` definition | Becomes `S2` | A and B change |
-| Change A's instructions | Unchanged | A changes |
-| Remove `search` from A, keep it in B | Unchanged | A changes |
+| Add another tool to A | `S1` (unchanged) | `A` changes; `B` unchanged |
+| Remove `search` from A, keep it in B | `S1` (unchanged) | `A` changes; `B` unchanged |
+| Change A's group instructions | `S1` (unchanged) | `A` changes; `B` unchanged |
+| Edit `search` in place (membership unchanged) | Becomes `S2` | Unchanged (unless group-level selection guidance also changes) |
 
-Separate primitive tags let `search` keep `S1` in both groups. Embedding
-group-specific composites such as `A1-S1` and `B1-S1` in the tool definition
-would make those copies differ. Keeping group references alongside the
-primitive avoids that conflict.
+Separate primitive tags let `search` keep `S1` in both groups without conflict.
+However, a call carrying `S1` and group tag `A1` can reach a server holding `S1`
+and `A2` either because A gained an unrelated tool or because A's instructions
+changed in a way that affects how `search` was called. Group history or separate
+instruction tags can distinguish those two cases; otherwise, a server strictly
+enforcing group instructions must reject if it cannot establish compatibility.
 
-However, a call carrying `S1` and `A1` can reach a server with `S1` and `A2`.
-The group may have gained an unrelated tool or changed instructions that affect
-the call. The primitive match cannot distinguish those cases. Group history or
-separate instruction references could resolve the difference. Otherwise, a
-server enforcing that context must reject if it cannot establish compatibility.
-
-Both options need a rule for which group references a call carries. Fetching a
-group does not mean its instructions were used, and instructions from a group
-with no tools can still affect a call. Each reference also needs a group
-identity: #57's method-keyed map cannot distinguish two `groups/get(name)`
-results. Nested groups are navigation references, so their contents need not
-be included in every parent's tag.
+Parameterized discovery methods like `groups/get(name)` also need keyed entries
+in `knownTags` / `staleTags` (rather than a bare method name) so references to
+group `A` and group `B` remain distinct, and need a rule for which group
+references accompany a call. Nested child groups are navigation references, so
+their contents need not cascade into every parent group's tag.
 
 ### Prompts, resources, and skills
 
-A prompt call can carry its named prompt's tag. A resource read may come from
-a listed descriptor, a URI template, or a URI supplied directly by a tool or
-user. A template reference must identify both the template and its version.
-A direct URI may have no discovered definition to tag.
-
-Definition tags do not directly verify resource contents. However, [skill
-manifests](https://skills.extensions.modelcontextprotocol.io/specification/beta/skills#integrity-and-verification)
-contain file digests. A tag covering a manifest can identify changes to those
-entries; the Skills extension still governs verification of retrieved files.
-
-`server/discover` instructions can affect calls without changing any primitive.
-If covered, they need a separate reference under either option.
+- **Prompts:** `prompts/get` can carry `knownTags["prompts/list"]` and, with the
+  per-primitive optimization, the named prompt's `primitiveTag`.
+- **Resources and templates:** A `resources/read` request may originate from a
+  listed `Resource`, a `ResourceTemplate`, or an arbitrary URI supplied by a
+  user or tool output. When prepared from a listed `Resource` or
+  `ResourceTemplate`, `primitiveTag` (plus template identity if needed) names
+  the descriptor used to build the read; direct URIs have no discovered
+  descriptor to tag, and `resources/read` responses themselves carry content
+  rather than a collection definition tag.
+- **Skills:** Definition tags on `skills/list` (and optional per-skill tags)
+  detect changes to advertised skill metadata and manifests, while [Skills
+  extension
+  manifests](https://skills.extensions.modelcontextprotocol.io/specification/beta/skills#integrity-and-verification)
+  continue to govern per-file digest and size verification when reading
+  referenced skill files.
+- **Server instructions:** `server/discover` instructions can affect calls
+  without changing any individual primitive, and remain covered by their own
+  entry in `knownTags`.
 
 ### Pagination and overlapping refreshes
 
-A collection tag can expose pages from different catalog states, provided each
-page belongs to the state its tag identifies. Equal tags alone do not ensure a
-complete traversal: changing page order can still cause gaps or duplicates.
-The design needs rules for consistent traversal and recovery from a mismatch.
+Per [List Cache Unit
+#77](https://github.com/modelcontextprotocol/transports-wg/pull/77), the
+logical collection—not an individual cursor page—is the cacheable unit. When a
+paginated traversal (`tools/list` with `cursor`) returns a collection `tag` on
+every page, a tag change mid-traversal exposes that pages came from different
+catalog states; the client must discard the partial traversal and restart
+without a cursor (with bounded retries). Servers must also keep traversal order
+consistent for a given collection tag so equal tags across pages cannot hide
+skipped or duplicated entries.
 
-Opaque tags support equality checks, not ordering. They cannot tell a client
-which of two refresh responses is newer. Clients need a rule to prevent
-overlapping refreshes from overwriting one another; request ordering alone
-cannot establish which replica has the latest catalog.
-
-Both options preserve the existing [freshness and cache-scope
-rules](https://modelcontextprotocol.io/specification/2026-07-28/server/utilities/caching).
-Checks on tagged pages would add consistency rules.
+Opaque tags support equality checks, not ordering: they cannot tell a client
+which of two refresh responses is newer, and request ordering alone cannot
+establish which replica has the latest catalog during a rolling deploy. Clients
+should serialize or single-flight refreshes per collection key so a delayed
+response cannot overwrite a completed refresh, while preserving existing
+[`cacheScope`
+rules](https://modelcontextprotocol.io/specification/draft/server/utilities/caching).
 
 ## Relationship to HTTP ETags
 
-HTTP separates cache validation from execution preconditions.
-`If-None-Match` supports conditional retrieval; `If-Match` checks a precondition
-before execution and uses strong comparison for supplied ETags. Weak ETags
-cannot satisfy that comparison. An advisory definition tag therefore does not
-provide the same contract as an enforced precondition. See [RFC 9110,
-Section 13.1](https://www.rfc-editor.org/rfc/rfc9110.html#section-13.1).
+HTTP separates cache validation from execution preconditions. `If-None-Match`
+supports conditional retrieval; `If-Match` checks a precondition before
+execution and uses strong comparison for supplied ETags. Weak ETags cannot
+satisfy that comparison. An advisory definition tag therefore does not provide
+the same contract as an enforced precondition. See [RFC 9110, Section
+13.1](https://www.rfc-editor.org/rfc/rfc9110.html#section-13.1).
 
-An ETag describes a selected HTTP representation, which may be one catalog
-page. It does not automatically identify a tool definition or several groups.
-Values in an `If-Match` list are alternatives for the target resource, not
-conditions on separate resources. An HTTP binding would need to define that
-mapping.
+An HTTP `ETag` describes a selected HTTP representation (for example, a single
+catalog page on an HTTP transport), not a transport-agnostic RPC dependency on a
+specific tool definition, collection, and discovery instructions—including over
+`stdio` where HTTP headers do not exist. Values in an `If-Match` list are
+alternatives for one target HTTP resource, not conjunctive conditions across
+multiple definitions.
 
-ETag implementations also illustrate two pitfalls:
+HTTP `ETag` deployments also illustrate two implementation pitfalls that
+definition tags must avoid:
 
 - **Replica differences:** [Apache file
   ETags](https://httpd.apache.org/docs/2.4/mod/core.html#fileetag) can depend on
-  timestamps and inode numbers. Such inputs can differ across replicas serving
-  the same content. Definition tags need the stability described above.
+  local timestamps and inode numbers that differ across replicas serving
+  identical content. Definition tags must be deterministic across replicas.
 - **Representation changes:** [Apache
   compression](https://httpd.apache.org/docs/2.4/mod/mod_deflate.html#deflatealteretag)
-  can rewrite ETags. Definition tags should survive transport encoding changes,
-  while an HTTP validator may need to change.
+  can rewrite HTTP `ETag`s per content encoding. Definition tags operate on MCP
+  definitions and must remain invariant across transport framing or compression.
 
-Tags also do not replace cache keys. Caller and capability differences still
-need correct cache selection, just as HTTP uses request matching and
+Finally, definition tags do not replace cache keys: authorization, negotiated
+capabilities, and server variants still determine cache partitioning, just as
+HTTP pairs `ETag` with request matching and
 [`Vary`](https://www.rfc-editor.org/rfc/rfc9111.html#section-4.1).
 
-## Open questions
+## Open questions for the specification
 
-- **Coverage:** Which definition fields affect tags, including metadata and
-  localized text? How are caller-specific variants identified?
-- **Collection scope:** What does a tag cover for filtered or partial catalogs?
-- **Server publication:** May servers omit tags or offer collection tags alone?
-- **Client participation:** Which clients must return advertised tags, and how
-  are legacy clients handled?
-- **Enforcement:** Must servers check supplied tags? May they require tags for
-  an operation, and how are these guarantees and requirements communicated?
-- **Context:** Which group and discovery references accompany a call? Are
-  instruction changes checked separately from membership changes?
-- **Compatibility:** Who decides whether an older definition can be honored,
-  and how long should support remain available?
-
-The scope choice should establish what clients can identify and what servers
-can infer. Exact fields, tag generation, error codes, and transport bindings
-belong in the proposal.
+- **Canonical coverage:** Which exact primitive fields (including `_meta` keys
+  other than the tag itself, annotations, and localized strings) must be covered
+  when computing deterministic tags?
+- **Participation and enforcement:** Whether clients `SHOULD` or `MUST` echo
+  advertised tags, when servers check supplied tags versus treat them as
+  advisory, and whether a server may require tags for high-risk operations (for
+  example returning `staleTags: { "tools/list": null }` when omitted).
+- **Parameterized context keys:** How should parameterized discovery calls such
+  as `groups/get(name)` be keyed inside `knownTags` and `staleTags`, and which
+  group references must accompany a call?
+- **Template identification on `resources/read`:** When `resources/read` is
+  prepared from a `ResourceTemplate`, does `primitiveTag` alone suffice for the
+  server to match the template, or should the template URI pattern accompany it?
+- **Stateless subscription catch-up:** Should `subscriptions/listen` accept
+  `knownTags` on stream open/reconnect so stateless replicas can immediately
+  emit `list_changed` when a client reconnects after a rolling-deploy drain?
