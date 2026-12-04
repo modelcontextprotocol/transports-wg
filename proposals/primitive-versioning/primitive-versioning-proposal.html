@@ -521,6 +521,11 @@ h3 {
     align-items: flex-start;
   }
 
+  .tabbar {
+    flex-wrap: wrap;
+    gap: 2px 18px;
+  }
+
   .drift-flow {
     grid-template-columns: 1fr;
   }
@@ -660,10 +665,13 @@ h3 {
   color: var(--mute);
 }
 .legend-item { display: inline-flex; align-items: center; gap: 6px; }
+.dot-bad { background: var(--bad); }
+
 .swatch { width: 11px; height: 11px; border-radius: 2px; border: 1px solid; display: inline-block; }
 .sw-ok { background: #F0FDF4; border-color: #86EFAC; }
 .sw-warn { background: var(--warn-tint); border-color: #FCD34D; }
 .sw-bad { background: var(--bad-tint); border-color: #F87171; }
+.sw-add { background: var(--accent-tint); border-color: #93C5FD; }
 
 .groups-grid {
   display: grid;
@@ -677,6 +685,7 @@ h3 {
   padding: 10px 12px;
 }
 .tool-group.has-change { border-color: #FECACA; }
+.tool-group.has-add { border-color: #BFDBFE; }
 .tool-group.all-stale { border-color: #FDE68A; }
 .group-head {
   display: flex;
@@ -703,7 +712,127 @@ h3 {
 .tile.t-ok { background: #F0FDF4; border-color: #86EFAC; color: #166534; }
 .tile.t-warn { background: var(--warn-tint); border-color: #FCD34D; color: #92400E; }
 .tile.t-bad { background: var(--bad-tint); border-color: #F87171; color: #991B1B; font-weight: 600; }
+.tile.t-add { background: var(--accent-tint); border-color: #93C5FD; color: var(--accent); font-weight: 600; }
 .tile.t-named { padding: 0 6px; }
+
+.control-cluster {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px 12px;
+  flex-wrap: wrap;
+}
+
+.spec-block {
+  padding: 22px 0 0;
+  margin-top: 22px;
+  border-top: 1px solid var(--rule);
+}
+
+.spec-block h2 {
+  margin: 0 0 8px;
+}
+
+.spec-lead {
+  margin: 0 0 14px;
+  max-width: 72ch;
+  color: var(--ink-secondary);
+}
+
+.spec-table-wrap {
+  width: 100%;
+  overflow-x: auto;
+  border-top: 1px solid var(--rule-strong);
+  border-bottom: 1px solid var(--rule);
+}
+
+.spec-table {
+  width: 100%;
+  min-width: 680px;
+  border-collapse: collapse;
+  font-size: var(--text-sm);
+  line-height: 1.5;
+}
+
+.spec-table th,
+.spec-table td {
+  text-align: left;
+  vertical-align: top;
+  padding: 11px 16px 11px 0;
+  color: var(--ink-secondary);
+}
+
+.spec-table th:last-child,
+.spec-table td:last-child {
+  padding-right: 0;
+}
+
+.spec-table thead th {
+  font-weight: 600;
+  color: var(--ink);
+  border-bottom: 1px solid var(--rule);
+  padding-top: 9px;
+  padding-bottom: 9px;
+}
+
+.spec-table tbody tr + tr td {
+  border-top: 1px solid var(--rule);
+}
+
+.spec-table td strong {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.verdict-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.race-subblock {
+  margin-top: 18px;
+}
+
+.race-subblock h3 {
+  margin: 0 0 6px;
+}
+
+.race-copy {
+  margin: 0 0 12px;
+  max-width: 72ch;
+  font-size: var(--text-sm);
+  color: var(--ink-secondary);
+  line-height: 1.55;
+}
+
+.race-copy strong {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.wire-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+  flex-wrap: wrap;
+  margin-top: 10px;
+}
+
+.wire-grid-3 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 12px;
+}
+
+.wire-grid-3 .wire-pane pre {
+  font-size: 11px;
+  line-height: 1.48;
+  padding: 10px 11px;
+}
 
 .tradeoff-grid {
   display: grid;
@@ -752,6 +881,13 @@ details.wire-details summary::-webkit-details-marker { display: none; }
 }
 .wire-pane pre .hl { background: var(--warn-tint); color: var(--warn); font-weight: 500; }
 
+.wire-pane pre .hl-ok { background: #DCFCE7; color: #166534; font-weight: 500; }
+.wire-pane pre .hl-bad { background: var(--bad-tint); color: var(--bad); font-weight: 500; }
+
+@media (max-width: 920px) {
+  .wire-grid-3 { grid-template-columns: 1fr; }
+}
+
 @media (max-width: 860px) {
   .outcomes-grid, .groups-grid, .tradeoff-grid, .wire-grid { grid-template-columns: 1fr; }
   .outcome-col, .tradeoff-col { padding: 14px 0; }
@@ -778,7 +914,7 @@ details.wire-details summary::-webkit-details-marker { display: none; }
     <button type="button" role="tab" id="tab-btn-problem" aria-controls="panel-problem" aria-selected="true" data-tab="problem">The core problem</button>
     <button type="button" role="tab" id="tab-btn-topologies" aria-controls="panel-topologies" aria-selected="false" data-tab="topologies">Where mismatches happen</button>
     <button type="button" role="tab" id="tab-btn-solution" aria-controls="panel-solution" aria-selected="false" data-tab="solution">Proposed solution</button>
-    <button type="button" role="tab" id="tab-btn-scale" aria-controls="panel-scale" aria-selected="false" data-tab="scale">At scale: per-tool tags</button>
+    <button type="button" role="tab" id="tab-btn-scale" aria-controls="panel-scale" aria-selected="false" data-tab="scale">Optimization: per-tool tags</button>
   </nav>
 
   <!-- TAB 1: THE CORE PROBLEM -->
@@ -904,7 +1040,7 @@ details.wire-details summary::-webkit-details-marker { display: none; }
         <strong>Beyond tools:</strong> The same gap affects <code>prompts</code> (arguments added while a user fills out a form), <code>resource</code> URI templates, and <code>skills/list</code> (Skills extension) &mdash; where a skill definition can change across reads separately from referenced files already checked via manifest digests.
       </p>
       <p class="guardrail-note">
-        <strong>Scope &amp; wire design:</strong> This page covers the core problem statement (<a href="problem-statement.md"><code>problem-statement.md</code></a>). See the <strong>Proposed solution</strong> and <strong>At scale: per-tool tags</strong> tabs above for how list tags and per-tool tags address these requirements (see also <a href="versioning-scope-decision.md"><code>versioning-scope-decision.md</code></a>).
+        <strong>Scope &amp; wire design:</strong> This page covers the core problem statement (<a href="problem-statement.md"><code>problem-statement.md</code></a>). See <a href="?tab=solution" data-goto-tab="solution"><strong>Proposed solution</strong></a> for the list-tag baseline and <a href="?tab=scale" data-goto-tab="scale"><strong>Optimization: per-tool tags</strong></a> for what changes if individual tools are also tagged (see also <a href="versioning-scope-decision.md"><code>versioning-scope-decision.md</code></a>).
       </p>
     </footer>
   </section>
@@ -950,12 +1086,12 @@ details.wire-details summary::-webkit-details-marker { display: none; }
       <div class="outcomes-grid" aria-label="Server response semantics">
         <div class="outcome-col">
           <h3><span class="dot dot-warn"></span>Reject before running</h3>
-          <p>When the server cannot safely honor the older definition, it rejects before side effects and echoes the client's stale tag (<code>L1</code>). The client refreshes, rebuilds, and decides whether to retry.</p>
+          <p>When the server cannot safely honor the older definition, it rejects before side effects and names the client&rsquo;s outdated tag (<code>L1</code>). The client refreshes, rebuilds, and decides whether to retry.</p>
           <p class="outcome-meta">error -32987 (illustrative) · data.staleTags</p>
         </div>
         <div class="outcome-col">
           <h3><span class="dot dot-ok"></span>Accept + signal stale</h3>
-          <p>When the server can still honor the call (compatible edit, shim, or unchanged tool), it runs once and echoes stale <code>L1</code> in result metadata so the client refreshes without repeating the call.</p>
+          <p>When the server can still honor the call (compatible edit, shim, or unchanged tool), it runs once and marks <code>L1</code> stale in result metadata so the client refreshes without repeating the call.</p>
           <p class="outcome-meta">result._meta.staleTags · do not replay</p>
         </div>
         <div class="outcome-col">
@@ -965,9 +1101,14 @@ details.wire-details summary::-webkit-details-marker { display: none; }
         </div>
       </div>
 
-      <p class="drift-footnote">
-        <strong>Stateless subscription catch-up too:</strong> Sending known tags when opening <code>subscriptions/<wbr>listen</code> (at startup or after a rolling-deploy drain) also lets any stateless replica compare tags immediately and emit <code>list_changed</code> without session history &mdash; complementing call-time checks while an older stream is still draining.
-      </p>
+      <div class="guardrails" style="border-top:0; padding-top:14px">
+        <p class="guardrail-note">
+          <strong>Tags are only obtained by reading definitions:</strong> Errors and stale hints never return the new tag (<code>L2</code>) &mdash; only the outdated tag the call used (<code>L1</code>). Because the only way to obtain <code>L2</code> is by calling <code>tools/list</code>, a client can never swap in <code>L2</code> and retry blind, and parallel calls reduce to one check: <em>refresh only if your cache still holds <code>L1</code></em>.
+        </p>
+        <p class="guardrail-note">
+          <strong>Stateless subscription catch-up too:</strong> Sending known tags when opening <code>subscriptions/<wbr>listen</code> (at startup or after a rolling-deploy drain) also lets any stateless replica compare tags immediately and emit <code>list_changed</code> without session history &mdash; complementing call-time checks while an older stream is still draining.
+        </p>
+      </div>
 
       <details class="wire-details">
         <summary>+ Show illustrative wire JSON excerpts</summary>
@@ -977,29 +1118,50 @@ details.wire-details summary::-webkit-details-marker { display: none; }
 
       <div class="topo-closing">
         <p>
-          <strong>Next question:</strong> A list tag works with zero per-tool overhead, but in a 50+ tool PTC catalog, editing two tools changes the whole list tag. Open <strong>At scale: per-tool tags</strong> to see how per-tool tags isolate call verification at scale.
+          <strong>Base vs. optimization:</strong> A single list tag is the complete baseline &mdash; zero per-tool bytes and one check per call. Open <a href="?tab=scale" data-goto-tab="scale"><strong>Optimization: per-tool tags</strong></a> to see what changes if individual tools are also tagged so isolated tool edits do not invalidate the whole list.
         </p>
       </div>
     </div>
   </section>
 
-  <!-- TAB 4: AT SCALE (52-TOOL PTC CATALOG BLAST RADIUS) -->
+  <!-- TAB 4: OPTIMIZATION: PER-TOOL TAGS -->
   <section class="tabpanel" id="panel-scale" role="tabpanel" aria-labelledby="tab-btn-scale" hidden>
-    <div class="sol-lead">
+    <div class="opening-prose">
       <p>
-        With PTC (programmatic tool calling) or multi-service proxies, a single MCP server routinely exposes <strong>50+ tools</strong> across distinct capability groups.
+        A single list <code>tag</code> on <code>tools/list</code> is the simplest complete solution. Per-tool tags are an optional optimization layered on top for large or multi-team catalogs &mdash; isolating individual tool edits without adding per-tool fetch methods.
       </p>
       <p>
-        When one interrelated pair of tools changes, should a stateless server have to reject calls to the other 50 tools, or can it verify untouched tools independently? (Refreshing may still fetch the whole list &mdash; per-tool tags narrow call verification, not delta fetching.)
+        <strong>When both tags are present, each tag changes for one distinct reason:</strong>
       </p>
     </div>
 
-    <div class="sol-block">
+    <div class="req-grid" aria-label="When list tags versus tool tags change">
+      <div class="req-cell">
+        <h3>Change the list tag (<code>L1&nbsp;&rarr;&nbsp;L2</code>) when tools are added or removed</h3>
+        <p>
+          Catalog membership changes &mdash; a tool is added, removed, or renamed (or cross-catalog selection guidance changes). Existing tools keep their tool tags, so calls to them still verify without history while <code>staleTags</code> cues a lazy refresh.
+        </p>
+      </div>
+      <div class="req-cell">
+        <h3>Change tool tags (<code>T1&nbsp;&rarr;&nbsp;T2</code>) when editing a tool or coupled group</h3>
+        <p>
+          One tool &mdash; or a coupled group sharing untyped outputs or units &mdash; changes its schema, description, or <code>_meta.ui</code> without changing the list. <code>L1</code> stays <code>L1</code>; callers of unrelated tools neither fail nor re-list.
+        </p>
+      </div>
+    </div>
+
+    <div class="spec-block">
       <div class="sol-block-head">
-        <h2>Blast radius of a 2-tool edit in a 52-tool catalog</h2>
-        <div class="segmented" role="radiogroup" aria-label="Tag granularity">
-          <button type="button" role="radio" aria-checked="true" data-gran="list">List tag only (L1 → L2)</button>
-          <button type="button" role="radio" aria-checked="false" data-gran="prim">List + per-tool tags</button>
+        <h2>52-tool catalog under each kind of change</h2>
+        <div class="control-cluster">
+          <div class="segmented" role="radiogroup" aria-label="Catalog change">
+            <button type="button" role="radio" aria-checked="true" data-change="edit">Edit 2 coupled tools</button>
+            <button type="button" role="radio" aria-checked="false" data-change="add">Add 1 tool</button>
+          </div>
+          <div class="segmented" role="radiogroup" aria-label="Tagging layer">
+            <button type="button" role="radio" aria-checked="false" data-gran="list">Base: list tag only</button>
+            <button type="button" role="radio" aria-checked="true" data-gran="prim">+ Per-tool tags</button>
+          </div>
         </div>
       </div>
       <p class="sol-intro" id="scale-intro"></p>
@@ -1007,39 +1169,100 @@ details.wire-details summary::-webkit-details-marker { display: none; }
       <div class="catalog-stage">
         <div class="catalog-summary">
           <div class="blast-stat" id="blast-stat"></div>
-          <div class="legend-inline">
-            <span class="legend-item"><i class="swatch sw-bad"></i>Changed tools (2)</span>
-            <span class="legend-item"><i class="swatch sw-warn"></i>Unknown without history</span>
-            <span class="legend-item"><i class="swatch sw-ok"></i>Verified unchanged</span>
-          </div>
+          <div class="legend-inline" id="scale-legend"></div>
         </div>
         <div class="groups-grid" id="groups-grid"></div>
       </div>
+    </div>
 
-      <div class="tradeoff-grid">
-        <div class="tradeoff-col">
-          <h3>List tag only (box label)</h3>
-          <p><strong>1 tag per list response</strong> (zero per-tool bytes on the wire). Changing 2 interrelated tools flips <code>L1 → L2</code> for all 52 tools.</p>
-          <p>A stateless replica cannot tell which of the 52 tools changed; avoiding false rejections on the other 50 tools requires a server-side history or diff index for <code>L1</code>.</p>
-        </div>
-        <div class="tradeoff-col">
-          <h3>List + per-tool tags</h3>
-          <p><strong>+1 tag per listed tool</strong> (and the invoked tool's tag echoed on <code>tools/call</code>). Changing the 2 interrelated tools only changes those 2 tags.</p>
-          <p>Any stateless replica with deterministic tags verifies the other 50 untouched tools directly (<code>tag = tag</code>) with no old catalog lookup, while <code>L1 ≠ L2</code> still signals a lazy refresh for additions or removals.</p>
-        </div>
+    <div class="spec-block">
+      <h2>What goes on every call &mdash; and how staleness is hinted</h2>
+      <p class="spec-lead">
+        Every <code>tools/call</code> sends at most two prepared tags in <code>_meta</code>: the collection map (<code>knownTags</code>) and the single invoked tool&rsquo;s <code>primitiveTag</code> &mdash; never all cached tool tags. Because list and tool versions move at different rates, the server evaluates them independently:
+      </p>
+
+      <div class="spec-table-wrap">
+        <table class="spec-table" aria-label="Server evaluation and staleness hinting across list and tool tag combinations">
+          <thead>
+            <tr>
+              <th style="width:24%">Client sends on <code>tools/call</code></th>
+              <th style="width:28%">Server state &amp; what changed</th>
+              <th style="width:20%">Execution</th>
+              <th style="width:28%">Staleness signal on wire</th>
+            </tr>
+          </thead>
+          <tbody id="mechanics-rows"></tbody>
+        </table>
+      </div>
+
+      <div class="race-subblock">
+        <h3>Handling parallel tool calls</h3>
+        <p class="race-copy" id="mechanics-footnote"></p>
+        <div class="sol-diagram-wrap" id="race-svg-wrap"></div>
       </div>
 
       <details class="wire-details">
-        <summary>+ Show illustrative per-tool wire JSON excerpts</summary>
-        <p class="drift-footnote" style="margin-top:8px"><strong>Attribution:</strong> <code>resultType: "complete"</code>, <code>ttlMs</code>, and <code>cacheScope</code> are in the MCP caching draft. Highlighted fields (<code>tag</code>, <code>io.modelcontextprotocol/knownTags</code>, <code>io.modelcontextprotocol/primitiveTag</code>) are illustrative proposal spellings; exact wire layout remains open.</p>
-        <div class="wire-grid" id="wire-excerpts-scale"></div>
+        <summary>+ Show illustrative wire JSON for each rate combination</summary>
+        <div class="wire-toolbar">
+          <p class="drift-footnote" style="margin:0"><strong>Attribution:</strong> <code>resultType</code>, <code>ttlMs</code>, and <code>cacheScope</code> are in the MCP caching draft; highlighted tag fields and <code>-32987</code> are illustrative proposal spellings.</p>
+          <div class="segmented" role="radiogroup" aria-label="Wire trace scenario">
+            <button type="button" role="radio" aria-checked="true" data-wire="untouched">Untouched tool (L1 = L1)</button>
+            <button type="button" role="radio" aria-checked="false" data-wire="added">After tool added (L1 ≠ L2)</button>
+            <button type="button" role="radio" aria-checked="false" data-wire="edited">Edited tool (T1 ≠ T2)</button>
+          </div>
+        </div>
+        <div class="wire-grid-3" id="wire-excerpts-scale"></div>
       </details>
+    </div>
 
-      <div class="topo-closing">
-        <p>
-          <strong>Groups, instructions &amp; compatible edits:</strong> Per-tool tags verify an unchanged tool definition without history, but do not verify whether <code>server/discover</code> or group instructions changed, and do not provide delta fetching. Group tags (if tools are discovered by group) version a whole group together rather than individual tools, and need per-group identity. Neither replaces server-side compatibility logic when a <em>changed</em> tool must keep honoring older callers (<a href="versioning-scope-decision.md"><code>versioning-scope-decision.md</code></a>).
-        </p>
+    <div class="spec-block">
+      <h2>What exactly changes if we add per-tool tags</h2>
+      <p class="spec-lead">
+        The list-only proposal is a complete, minimal specification change. Layering per-tool tags on top adds primitive-level tag fields and a two-part cache check:
+      </p>
+
+      <div class="spec-table-wrap">
+        <table class="spec-table" aria-label="Protocol specification delta from list-only tags to per-tool tags">
+          <thead>
+            <tr>
+              <th style="width:22%">Protocol surface</th>
+              <th style="width:37%">Base proposal: list tag only</th>
+              <th style="width:41%">+ Per-tool tag optimization</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>Discovery responses</strong><br><code>tools/list</code>, <code>prompts/list</code>, &hellip;</td>
+              <td>One optional <code>tag</code> on <code>CacheableResult</code> covering the collection (and <code>server/discover</code>).</td>
+              <td>Also optional <code>tag</code> on each <code>Tool</code>, <code>Prompt</code>, <code>Resource</code>, and <code>ResourceTemplate</code> &mdash; deterministic across replicas and stripped when hashing the list <code>tag</code>.</td>
+            </tr>
+            <tr>
+              <td><strong>Every invocation</strong><br><code>params._meta</code></td>
+              <td><code>knownTags: { "tools/list": "L1", "server/discover": "D1" }</code> pinned when the call was prepared.</td>
+              <td>Same <code>knownTags</code>, plus <code>primitiveTag: "T1"</code> for the single invoked definition (still <code>O(1)</code> per call).</td>
+            </tr>
+            <tr>
+              <td><strong>Staleness hints &amp; errors</strong><br><code>result._meta</code> &amp; <code>error.data</code></td>
+              <td><code>staleTags: { "tools/list": "L1" | null }</code> on accepted calls or mismatch rejections.</td>
+              <td>Also <code>stalePrimitive: { name, tag: "T1" }</code> when the invoked tool changed without <code>L1</code> changing.</td>
+            </tr>
+            <tr>
+              <td><strong>Client cache &amp; refresh</strong></td>
+              <td>Re-fetch <code>tools/list</code>; equal list <code>tag</code> means identical definitions.</td>
+              <td>Still re-fetch <code>tools/list</code> (no per-tool fetch RPC), but compare both <code>listTag</code> and <code>toolTags</code> since <code>L1</code> stays constant across tool-only edits.</td>
+            </tr>
+          </tbody>
+        </table>
       </div>
+
+      <footer class="guardrails" style="margin-top:18px">
+        <p class="guardrail-note">
+          <strong>Why separate fields instead of a compound <code>L1:T1</code> string:</strong> Even with <code>L1:T1</code> on each tool, the list response still needs its own <code>tag</code> for empty catalogs, pagination checks, and <code>server/discover</code>. Baking <code>L1</code> into opaque tool tags repeats <code>L1</code> on every tool, rewrites all <em>N</em> tool tags whenever one tool is added (<code>L1:M1&nbsp;&rarr;&nbsp;L2:M1</code>), collides when a tool is shared across groups, and forces gateways to parse strings instead of forwarding <code>primitiveTag</code> directly &mdash; whereas separate fields stay wire-compatible with list-only clients and servers.
+        </p>
+        <p class="guardrail-note">
+          <strong>When a tool edit should also bump <code>L1&nbsp;&rarr;&nbsp;L2</code>:</strong> Keeping <code>L1</code> unchanged during a tool edit means a cold-start check sending only <code>knownTags</code> on <code>server/discover</code> will not notice the edit until <code>ttlMs</code> expires or that tool is called. If a description change affects <em>whether</em> a model should pick the tool in the first place (or alters pagination order), bump <code>L1&nbsp;&rarr;&nbsp;L2</code> as well (<a href="versioning-scope-decision.md"><code>versioning-scope-decision.md</code></a>).
+        </p>
+      </footer>
     </div>
   </section>
 </div>
@@ -1197,12 +1420,16 @@ details.wire-details summary::-webkit-details-marker { display: none; }
   var SOL_DATA = {
     minimal: {
       changedTool: 'combine',
+      coupledPartner: 'combine_batch',
+      addedTool: 'clamp',
+      addedTag: 'K1',
       changedCall: 'combine(10, 4)',
       changedEdit: 'v1 (a + b) → v2 (a − b)',
       changedSafeNote: 'Blocks 10 − 4 = 6 (expected 14)',
       unchangedTool: 'format_number',
       t1: 'F1', t2old: 'C1', t2new: 'C2',
-      scaleIntro: 'Two interrelated tools in <strong>Core arithmetic</strong> (<code>combine</code> and <code>combine_batch</code>) changed from <code>a + b</code> to <code>a − b</code>. The other 50 tools across 5 groups are untouched.',
+      scaleIntroEdit: 'Two coupled tools in <strong>Core arithmetic</strong> (<code>combine</code> and <code>combine_batch</code>) switch from <code>a&nbsp;+&nbsp;b</code> to <code>a&nbsp;&minus;&nbsp;b</code>. Catalog membership stays at 52 tools; the other 50 tools are untouched.',
+      scaleIntroAdd: '<strong>Core arithmetic</strong> adds a new tool <code>clamp</code> (52 → 53 tools). None of the existing 52 tool definitions change.',
       groups: [
         { name: 'Core arithmetic', count: 6, changed: ['combine', 'combine_batch'], sample: ['add', 'sub', 'mul', 'div'] },
         { name: 'Formatting', count: 9, changed: [], sample: ['format_number', 'round', 'pad'] },
@@ -1214,12 +1441,16 @@ details.wire-details summary::-webkit-details-marker { display: none; }
     },
     hf: {
       changedTool: 'hf_job_run',
+      coupledPartner: 'hf_job_schedule',
+      addedTool: 'hf_job_cancel',
+      addedTag: 'X1',
       changedCall: 'hf_job_run(timeout: 30)',
       changedEdit: 'v1 (minutes) → v2 (seconds)',
       changedSafeNote: 'Blocks 30s timeout (meant 30m)',
       unchangedTool: 'hf_models_search',
       t1: 'M1', t2old: 'J1', t2new: 'J2',
-      scaleIntro: 'In a 52-tool Hugging Face PTC catalog, two interrelated tools in <strong>Jobs &amp; Compute</strong> (<code>hf_job_run</code> and <code>hf_job_schedule</code>) switch <code>timeout</code> from minutes to seconds. The other 50 tools across Discovery, Repos, Sandboxes, Datasets, and Spaces are untouched.',
+      scaleIntroEdit: 'In a 52-tool Hugging Face PTC catalog, two coupled tools in <strong>Jobs &amp; Compute</strong> (<code>hf_job_run</code> and <code>hf_job_schedule</code>) switch <code>timeout</code> from minutes to seconds. Catalog membership stays at 52 tools; the other 50 tools are untouched.',
+      scaleIntroAdd: 'In a 52-tool Hugging Face PTC catalog, <strong>Jobs &amp; Compute</strong> adds <code>hf_job_cancel</code> (52 → 53 tools). None of the existing 52 tool definitions change.',
       groups: [
         { name: 'Jobs & Compute', count: 7, changed: ['hf_job_run', 'hf_job_schedule'], sample: ['hf_jobs_list', 'hf_job_logs', 'hf_job_get'] },
         { name: 'Discovery & Search', count: 10, changed: [], sample: ['hf_models_search', 'hf_trending', 'hf_hub_lookup'] },
@@ -1231,12 +1462,16 @@ details.wire-details summary::-webkit-details-marker { display: none; }
     },
     db: {
       changedTool: 'create_instance',
+      coupledPartner: 'clone_instance',
+      addedTool: 'failover_instance',
+      addedTag: 'V1',
       changedCall: 'create_instance("POSTGRES_18")',
       changedEdit: 'v1 (≤ PG 18) → v2 (+ PG 19)',
       changedSafeNote: 'Blocks PG 18 before model sees PG 19',
       unchangedTool: 'list_instances',
       t1: 'I1', t2old: 'C1', t2new: 'C2',
-      scaleIntro: 'In a 52-tool Database Toolbox catalog, two interrelated tools in <strong>Provisioning</strong> (<code>create_instance</code> and <code>clone_instance</code>) add <code>POSTGRES_19</code> to their version enum. The other 50 tools across Inventory, Queries, Schema, Backups, and Monitoring are untouched.',
+      scaleIntroEdit: 'In a 52-tool Database Toolbox catalog, two coupled tools in <strong>Provisioning</strong> (<code>create_instance</code> and <code>clone_instance</code>) add <code>POSTGRES_19</code> to their version enum. Catalog membership stays at 52 tools; the other 50 tools are untouched.',
+      scaleIntroAdd: 'In a 52-tool Database Toolbox catalog, <strong>Provisioning</strong> adds <code>failover_instance</code> (52 → 53 tools). None of the existing 52 tool definitions change.',
       groups: [
         { name: 'Provisioning', count: 7, changed: ['create_instance', 'clone_instance'], sample: ['resize_instance', 'restart_instance', 'promote_replica'] },
         { name: 'Inventory & Users', count: 9, changed: [], sample: ['list_instances', 'get_instance', 'list_users'] },
@@ -1253,22 +1488,32 @@ details.wire-details summary::-webkit-details-marker { display: none; }
     tab: 'problem',
     drift: 'unit',
     mode: 'reject',
-    gran: 'list'
+    change: 'edit',
+    gran: 'prim',
+    wire: 'untouched'
   };
 
-  /* Initialize from URL query parameters (?tab=problem|topologies&ex=hf|db) */
+  /* Initialize from URL query parameters (?tab=problem|topologies|solution|scale&ex=minimal|hf|db) */
   try {
     var params = new URLSearchParams(window.location.search);
     var qTab = params.get('tab');
     var qEx = params.get('ex');
     var qDrift = params.get('drift');
+    if (qTab === 'optimization' || qTab === 'tools') qTab = 'scale';
     if (qTab === 'problem' || qTab === 'topologies' || qTab === 'solution' || qTab === 'scale') {
       state.tab = qTab;
     }
     var qMode = params.get('mode');
     if (qMode === 'reject' || qMode === 'accept' || qMode === 'ignore') state.mode = qMode;
+    var qChange = params.get('change');
+    if (qChange === 'edit' || qChange === 'add') state.change = qChange;
     var qGran = params.get('gran');
     if (qGran === 'list' || qGran === 'prim') state.gran = qGran;
+    var qWire = params.get('wire');
+    if (qWire === 'untouched' || qWire === 'added' || qWire === 'edited') state.wire = qWire;
+    if (params.get('open') === '1') {
+      document.querySelectorAll('details.wire-details').forEach(function (d) { d.open = true; });
+    }
     if (qEx === 'minimal' || qEx === 'hf' || qEx === 'db') {
       state.example = qEx;
     }
@@ -1464,8 +1709,8 @@ details.wire-details summary::-webkit-details-marker { display: none; }
         ? 'Runs once; flags L1 stale for next turn'
         : 'Runs as today — no drift protection';
     var serverFooter = (isReject || isAccept)
-      ? 'Echoes client\'s stale L1 (illustrative)'
-      : 'Does not check or echo tags';
+      ? 'Marks L1 stale — never returns new L2'
+      : 'Does not check or return tags';
     var clientFooter = isReject
       ? 'Did not run → refreshes L2, rebuilds call'
       : isAccept
@@ -1504,34 +1749,88 @@ details.wire-details summary::-webkit-details-marker { display: none; }
     );
   }
 
-  function renderCatalogGrid(ex, gran) {
+  function renderCatalogGrid(ex, change, gran) {
     var isPrim = gran === 'prim';
+    var isAdd = change === 'add';
     var statEl = document.getElementById('blast-stat');
-    if (isPrim) {
-      statEl.className = 'blast-stat is-ok';
-      statEl.textContent = '2 of 52 tools invalidated · 50 untouched tools verified without history';
+    var legendEl = document.getElementById('scale-legend');
+
+    if (isAdd) {
+      if (isPrim) {
+        statEl.className = 'blast-stat is-ok';
+        statEl.textContent = 'L1 → L2 · 52 tool tags unchanged · Calls verify + lazy staleTags';
+      } else {
+        statEl.className = 'blast-stat is-warn';
+        statEl.textContent = 'L1 → L2 · All 52 tools ambiguous without server L1 history';
+      }
+      legendEl.innerHTML =
+        '<span class="legend-item"><i class="swatch sw-add"></i>Added (+1)</span>' +
+        '<span class="legend-item"><i class="swatch sw-warn"></i>Ambiguous</span>' +
+        '<span class="legend-item"><i class="swatch sw-ok"></i>Verified unchanged</span>';
     } else {
-      statEl.className = 'blast-stat is-warn';
-      statEl.textContent = 'All 52 tools fall under stale L1 ≠ L2 · stateless server cannot tell which 2 changed';
+      if (isPrim) {
+        statEl.className = 'blast-stat is-ok';
+        statEl.textContent = 'L1 stays L1 · 2 tool tags bump (' + ex.t2old + ' → ' + ex.t2new + ') · 50 tools run silently';
+      } else {
+        statEl.className = 'blast-stat is-warn';
+        statEl.textContent = 'L1 → L2 · All 52 tools stale under L1 without server history';
+      }
+      legendEl.innerHTML =
+        '<span class="legend-item"><i class="swatch sw-bad"></i>Edited (2)</span>' +
+        '<span class="legend-item"><i class="swatch sw-warn"></i>Ambiguous</span>' +
+        '<span class="legend-item"><i class="swatch sw-ok"></i>Verified unchanged</span>';
     }
-    document.getElementById('groups-grid').innerHTML = ex.groups.map(function (g) {
-      var hasChange = g.changed.length > 0;
-      var grpClass = 'tool-group' + (hasChange ? ' has-change' : (!isPrim ? ' all-stale' : ''));
+
+    document.getElementById('groups-grid').innerHTML = ex.groups.map(function (g, gIdx) {
+      var isTargetGroup = gIdx === 0;
+      var grpClass = 'tool-group';
+      if (isAdd && isTargetGroup) grpClass += ' has-add';
+      else if (!isAdd && g.changed.length > 0) grpClass += ' has-change';
+      else if (!isPrim) grpClass += ' all-stale';
+
       var tiles = [];
-      g.changed.forEach(function (name) {
-        tiles.push('<span class="tile t-bad t-named" title="Changed in v2">' + esc(name) + '</span>');
-      });
       var untouchedClass = isPrim ? 't-ok' : 't-warn';
+
+      if (isAdd) {
+        if (isTargetGroup) {
+          tiles.push('<span class="tile t-add t-named" title="Added in L2">+' + esc(ex.addedTool) + '</span>');
+        }
+        var shownNames = isTargetGroup ? g.changed.slice(0, 1).concat(g.sample.slice(0, 1)) : g.sample.slice(0, 2);
+        shownNames.forEach(function (name) {
+          tiles.push('<span class="tile ' + untouchedClass + ' t-named" title="Unchanged">' + esc(name) + '</span>');
+        });
+        var restAdd = g.count - shownNames.length;
+        for (var j = 0; j < restAdd; j++) {
+          tiles.push('<span class="tile ' + untouchedClass + '" title="Unchanged tool">' + (isPrim ? '✓' : '?') + '</span>');
+        }
+        var addLabel = isTargetGroup
+          ? ('+1 added · ' + g.count + (isPrim ? ' verified' : ' stale (L1)'))
+          : (isPrim ? (g.count + ' verified') : (g.count + ' stale (L1)'));
+        return (
+          '<div class="' + grpClass + '">' +
+            '<div class="group-head">' +
+              '<span class="group-name">' + esc(g.name) + '</span>' +
+              '<span class="group-count">' + esc(addLabel) + '</span>' +
+            '</div>' +
+            '<div class="tile-row">' + tiles.join('') + '</div>' +
+          '</div>'
+        );
+      }
+
+      var hasChange = g.changed.length > 0;
+      g.changed.forEach(function (name) {
+        tiles.push('<span class="tile t-bad t-named" title="Edited (' + esc(ex.t2old) + ' → ' + esc(ex.t2new) + ')">' + esc(name) + '</span>');
+      });
       var shownSample = g.sample.slice(0, hasChange ? 1 : 2);
       shownSample.forEach(function (name) {
-        tiles.push('<span class="tile ' + untouchedClass + ' t-named" title="Unchanged in v2">' + esc(name) + '</span>');
+        tiles.push('<span class="tile ' + untouchedClass + ' t-named" title="Unchanged">' + esc(name) + '</span>');
       });
       var rest = g.count - g.changed.length - shownSample.length;
       for (var i = 0; i < rest; i++) {
         tiles.push('<span class="tile ' + untouchedClass + '" title="Unchanged tool">' + (isPrim ? '✓' : '?') + '</span>');
       }
       var statusLabel = hasChange
-        ? (g.changed.length + ' changed / ' + g.count)
+        ? (g.changed.length + ' edited / ' + g.count)
         : (isPrim ? (g.count + ' verified') : (g.count + ' stale (L1)'));
       return (
         '<div class="' + grpClass + '">' +
@@ -1543,6 +1842,124 @@ details.wire-details summary::-webkit-details-marker { display: none; }
         '</div>'
       );
     }).join('');
+  }
+
+  function renderMechanicsTable(ex) {
+    var rows = [
+      {
+        sent: '<code>' + esc(ex.unchangedTool) + '</code><br><span style="color:var(--mute)">list</span> <code>L1</code> &middot; <span style="color:var(--mute)">tool</span> <code>' + esc(ex.t1) + '</code>',
+        server: '<strong>Server:</strong> <code>L1</code>, <code>' + esc(ex.t1) + '</code> &mdash; nothing changed, or <code>' + esc(ex.changedTool) + '</code> bumped (<code>' + esc(ex.t2old) + '&nbsp;&rarr;&nbsp;' + esc(ex.t2new) + '</code>) while <code>L1</code> stayed <code>L1</code>',
+        dot: 'dot-ok',
+        exec: 'Run tool',
+        execSub: 'Both tags match',
+        hint: '<strong>None</strong> &mdash; untouched callers neither fail nor re-list.'
+      },
+      {
+        sent: '<code>' + esc(ex.unchangedTool) + '</code><br><span style="color:var(--mute)">list</span> <code>L1</code> &middot; <span style="color:var(--mute)">tool</span> <code>' + esc(ex.t1) + '</code>',
+        server: '<strong>Server:</strong> <code>L2</code>, <code>' + esc(ex.t1) + '</code> &mdash; <code>+' + esc(ex.addedTool) + '</code> added (or a tool removed); <code>' + esc(ex.unchangedTool) + '</code> unchanged',
+        dot: 'dot-ok',
+        exec: 'Run tool',
+        execSub: 'Verified via ' + ex.t1 + ' = ' + ex.t1,
+        hint: '<code>result._meta</code> returns <code>staleTags: { "tools/list": "L1" }</code> for lazy refresh.'
+      },
+      {
+        sent: '<code>' + esc(ex.changedTool) + '</code><br><span style="color:var(--mute)">list</span> <code>L1</code> &middot; <span style="color:var(--mute)">tool</span> <code>' + esc(ex.t2old) + '</code>',
+        server: '<strong>Server:</strong> <code>L1</code>, <code>' + esc(ex.t2new) + '</code> &mdash; <code>' + esc(ex.changedTool) + '</code> (and coupled <code>' + esc(ex.coupledPartner) + '</code>) edited in place; <code>L1</code> unchanged',
+        dot: 'dot-bad',
+        exec: 'Reject before running',
+        execSub: 'Or honor if compatible',
+        hint: '<code>error.data</code> (or <code>result._meta</code>) returns <code>stalePrimitive: { name: "' + esc(ex.changedTool) + '", tag: "' + esc(ex.t2old) + '" }</code>.'
+      },
+      {
+        sent: '<code>' + esc(ex.changedTool) + '</code><br><span style="color:var(--mute)">list</span> <code>L1</code> &middot; <span style="color:var(--mute)">tool</span> <code>' + esc(ex.t2old) + '</code>',
+        server: '<strong>Server:</strong> <code>L2</code>, <code>' + esc(ex.t2new) + '</code> &mdash; both list membership and <code>' + esc(ex.changedTool) + '</code> changed (or tool removed)',
+        dot: 'dot-bad',
+        exec: 'Reject before running',
+        execSub: 'Or honor via shim',
+        hint: 'Returns both <code>staleTags: { "tools/list": "L1" }</code> and <code>stalePrimitive</code>.'
+      }
+    ];
+    document.getElementById('mechanics-rows').innerHTML = rows.map(function (r) {
+      return (
+        '<tr>' +
+          '<td>' + r.sent + '</td>' +
+          '<td>' + r.server + '</td>' +
+          '<td><span class="verdict-inline"><span class="dot ' + r.dot + '"></span>' + esc(r.exec) + '</span><br><span style="color:var(--mute)">' + esc(r.execSub) + '</span></td>' +
+          '<td>' + r.hint + '</td>' +
+        '</tr>'
+      );
+    }).join('');
+
+    document.getElementById('mechanics-footnote').innerHTML =
+      'Suppose <code>' + esc(ex.changedTool) + '</code> gets a compatible update (<code>' + esc(ex.t2old) + '&nbsp;&rarr;&nbsp;' + esc(ex.t2new) + '</code>, with <code>L1</code> unchanged) and an agent fires <strong>two calls in parallel</strong> using <code>' + esc(ex.t2old) + '</code>. ' +
+      'The server runs both and returns a refresh hint on both replies &mdash; so Call&nbsp;1 can finish refreshing <code>tools/list</code> while Call&nbsp;2 is still on the wire.<br><br>' +
+      'Because the only way to obtain a new tag is by reading <code>tools/list</code>, stale hints never include <code>' + esc(ex.t2new) + '</code> &mdash; they simply <strong>name the outdated tag the call used</strong> (<code>stalePrimitive: "' + esc(ex.t2old) + '"</code>, or <code>staleTags: {"tools/list": "L1"}</code>). ' +
+      'Parallel calls then reduce to a single check: <strong>refresh only if your cache still holds that outdated tag</strong>. Once Call&nbsp;1 updates the cache to <code>' + esc(ex.t2new) + '</code>, Call&nbsp;2&rsquo;s hint naming <code>' + esc(ex.t2old) + '</code> is ignored:';
+
+    document.getElementById('race-svg-wrap').innerHTML = renderRaceSvg(ex);
+  }
+
+  function renderRaceSvg(ex) {
+    var tOld = esc(ex.t2old);
+    var tNew = esc(ex.t2new);
+    var tool = esc(ex.changedTool);
+    return (
+      '<svg viewBox="0 0 960 242" role="img" aria-label="Sequence diagram: two parallel tool calls in flight; first reply refreshes cache from ' + tOld + ' to ' + tNew + ' while list stays L1, and second reply is ignored">' +
+        '<defs>' +
+          '<marker id="r-ink" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#0F172A"/></marker>' +
+          '<marker id="r-mute" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#64748B"/></marker>' +
+          '<marker id="r-warn" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#B45309"/></marker>' +
+          '<marker id="r-blue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#1D4ED8"/></marker>' +
+        '</defs>' +
+
+        /* Lifelines */
+        '<line x1="268" y1="42" x2="268" y2="230" stroke="#CBD5E1" stroke-width="1.4" stroke-dasharray="3 3"/>' +
+        '<line x1="734" y1="42" x2="734" y2="230" stroke="#CBD5E1" stroke-width="1.4" stroke-dasharray="3 3"/>' +
+
+        /* Actor headers */
+        '<rect x="12" y="10" width="276" height="32" rx="4" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.2"/>' +
+        '<text x="24" y="30" font-family="Inter, sans-serif" font-size="13" font-weight="600" fill="#0F172A">Client <tspan font-weight="400" fill="#475569">(starts with L1, ' + tOld + ')</tspan></text>' +
+
+        '<rect x="652" y="10" width="296" height="32" rx="4" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.2"/>' +
+        '<text x="664" y="30" font-family="Inter, sans-serif" font-size="13" font-weight="600" fill="#0F172A">Server <tspan font-weight="400" fill="#475569">(holds L1, compatible ' + tNew + ')</tspan></text>' +
+
+        /* Step 1a & 1b: Two parallel calls in one turn */
+        '<path d="M 268 68 L 726 68" fill="none" stroke="#0F172A" stroke-width="1.6" marker-end="url(#r-ink)"/>' +
+        '<text x="501" y="59" text-anchor="middle" font-family="Inter, sans-serif" font-size="12" font-weight="600" fill="#0F172A">1a &middot; Call 1: ' + tool + '  (L1, ' + tOld + ')</text>' +
+
+        '<path d="M 268 98 L 726 98" fill="none" stroke="#64748B" stroke-width="1.5" marker-end="url(#r-mute)"/>' +
+        '<text x="501" y="89" text-anchor="middle" font-family="Inter, sans-serif" font-size="12" font-weight="500" fill="#475569">1b &middot; Call 2: ' + tool + '  (L1, ' + tOld + ') &mdash; still running</text>' +
+
+        /* Step 2: Call 1 returns first with stalePrimitive */
+        '<path d="M 734 132 L 276 132" fill="none" stroke="#B45309" stroke-width="1.6" marker-end="url(#r-warn)"/>' +
+        '<text x="501" y="123" text-anchor="middle" font-family="Inter, sans-serif" font-size="12" font-weight="600" fill="#B45309">2 &middot; Call 1 result + stalePrimitive: "' + tOld + '"</text>' +
+
+        '<rect x="12" y="116" width="244" height="28" rx="4" fill="#FFFBEB" stroke="#FCD34D" stroke-width="1"/>' +
+        '<text x="22" y="134" font-family="Inter, sans-serif" font-size="12" font-weight="500" fill="#92400E">Holds ' + tOld + ' = ' + tOld + ' &rarr; refresh tools/list</text>' +
+
+        /* Step 3: Client refreshes tools/list while Call 2 is still in flight */
+        '<path d="M 734 172 L 276 172" fill="none" stroke="#1D4ED8" stroke-width="1.5" stroke-dasharray="5 3" marker-end="url(#r-blue)"/>' +
+        '<text x="501" y="163" text-anchor="middle" font-family="Inter, sans-serif" font-size="12" font-weight="600" fill="#1D4ED8">3 &middot; tools/list refresh &rarr; tag: "L1", ' + tool + ': "' + tNew + '"</text>' +
+
+        '<rect x="12" y="156" width="244" height="28" rx="4" fill="#EFF6FF" stroke="#93C5FD" stroke-width="1"/>' +
+        '<text x="22" y="174" font-family="Inter, sans-serif" font-size="12" font-weight="600" fill="#1D4ED8">Cache now L1, ' + tNew + ' <tspan font-weight="400" fill="#475569">(still L1!)</tspan></text>' +
+
+        /* Step 4: Late Call 2 returns echoing J1 */
+        '<path d="M 734 212 L 276 212" fill="none" stroke="#64748B" stroke-width="1.5" marker-end="url(#r-mute)"/>' +
+        '<text x="501" y="203" text-anchor="middle" font-family="Inter, sans-serif" font-size="12" font-weight="500" fill="#475569">4 &middot; Call 2 result + stalePrimitive: "' + tOld + '"  (arrives late)</text>' +
+
+        '<rect x="12" y="196" width="244" height="28" rx="4" fill="#F0FDF4" stroke="#86EFAC" stroke-width="1"/>' +
+        '<text x="22" y="214" font-family="Inter, sans-serif" font-size="12" font-weight="600" fill="#15803D">' + tOld + ' &ne; cached ' + tNew + ' &rarr; skip re-list</text>' +
+
+        /* Right-side server note */
+        '<rect x="750" y="116" width="198" height="108" rx="4" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1"/>' +
+        '<text x="762" y="136" font-family="Inter, sans-serif" font-size="12" font-weight="600" fill="#0F172A">Why mark ' + tOld + ' stale, not L1?</text>' +
+        '<text x="762" y="156" font-family="Inter, sans-serif" font-size="11.5" fill="#475569">After step 3, list tag is still L1.</text>' +
+        '<text x="762" y="174" font-family="Inter, sans-serif" font-size="11.5" fill="#475569">Marking L1 stale on step 4</text>' +
+        '<text x="762" y="192" font-family="Inter, sans-serif" font-size="11.5" fill="#475569">would match L1 = L1 and</text>' +
+        '<text x="762" y="210" font-family="Inter, sans-serif" font-size="11.5" fill="#475569">trigger a second tools/list.</text>' +
+      '</svg>'
+    );
   }
 
   function renderWireList(ex, mode) {
@@ -1568,18 +1985,136 @@ details.wire-details summary::-webkit-details-marker { display: none; }
     );
   }
 
-  function renderWireScale(ex, includePrim) {
-    var listTitle = includePrim ? 'tools/list response (list + per-tool tags)' : 'tools/list response (list tag only)';
-    var callTitle = includePrim ? 'tools/call request (echoes list + tool tag)' : 'tools/call request (echoes list tag only)';
-    var listJson = includePrim
-      ? '{\n  "resultType": "complete",\n  "ttlMs": 300000, "cacheScope": "private",\n  <span class="hl">"tag": "L1"</span>,\n  "tools": [\n    { "name": "' + esc(ex.unchangedTool) + '", <span class="hl">"tag": "' + esc(ex.t1) + '"</span>, ... },\n    { "name": "' + esc(ex.changedTool) + '", <span class="hl">"tag": "' + esc(ex.t2old) + '"</span>, ... }\n  ]\n}'
-      : '{\n  "resultType": "complete",\n  "ttlMs": 300000, "cacheScope": "private",\n  <span class="hl">"tag": "L1"</span>,\n  "tools": [\n    { "name": "' + esc(ex.unchangedTool) + '", ... },\n    { "name": "' + esc(ex.changedTool) + '", ... } /* no per-tool tags */\n  ]\n}';
-    var callJson = includePrim
-      ? '{\n  "method": "tools/call",\n  "params": {\n    "name": "' + esc(ex.unchangedTool) + '",\n    "arguments": { ... },\n    "_meta": {\n      <span class="hl">"io.modelcontextprotocol/knownTags": { "tools/list": "L1" }</span>,\n      <span class="hl">"io.modelcontextprotocol/primitiveTag": "' + esc(ex.t1) + '"</span>\n    }\n  }\n}'
-      : '{\n  "method": "tools/call",\n  "params": {\n    "name": "' + esc(ex.unchangedTool) + '",\n    "arguments": { ... },\n    "_meta": {\n      <span class="hl">"io.modelcontextprotocol/knownTags": { "tools/list": "L1" }</span>\n    }\n  }\n}';
+  function renderWireScale(ex, wireCase) {
+    var serverTitle, serverJson, callTitle, callJson, respTitle, respJson;
+    if (wireCase === 'added') {
+      serverTitle = 'Server holds L2 (+' + esc(ex.addedTool) + ')';
+      serverJson =
+        '{\n' +
+        '  <span class="hl">"tag": "L2"</span>,\n' +
+        '  "tools": [\n' +
+        '    { "name": "' + esc(ex.unchangedTool) + '",\n' +
+        '      <span class="hl-ok">"tag": "' + esc(ex.t1) + '"</span> },\n' +
+        '    { "name": "' + esc(ex.changedTool) + '",\n' +
+        '      "tag": "' + esc(ex.t2old) + '" },\n' +
+        '    { "name": "' + esc(ex.addedTool) + '",\n' +
+        '      <span class="hl">"tag": "' + esc(ex.addedTag) + '"</span> }\n' +
+        '  ]\n' +
+        '}';
+      callTitle = 'Call ' + esc(ex.unchangedTool) + ' (prepared from L1)';
+      callJson =
+        '{\n' +
+        '  "method": "tools/call",\n' +
+        '  "params": {\n' +
+        '    "name": "' + esc(ex.unchangedTool) + '",\n' +
+        '    "arguments": { ... },\n' +
+        '    "_meta": {\n' +
+        '      <span class="hl">"io.modelcontextprotocol/knownTags"</span>:\n' +
+        '        <span class="hl">{ "tools/list": "L1" }</span>,\n' +
+        '      <span class="hl-ok">"io.modelcontextprotocol/primitiveTag"</span>:\n' +
+        '        <span class="hl-ok">"' + esc(ex.t1) + '"</span>\n' +
+        '    }\n' +
+        '  }\n' +
+        '}';
+      respTitle = 'Server: Runs + hints stale list';
+      respJson =
+        '{\n' +
+        '  "result": {\n' +
+        '    "resultType": "complete",\n' +
+        '    "content": [\n' +
+        '      { "type": "text", "text": "Done." }\n' +
+        '    ],\n' +
+        '    "_meta": {\n' +
+        '      <span class="hl">"io.modelcontextprotocol/staleTags"</span>:\n' +
+        '        <span class="hl">{ "tools/list": "L1" }</span>\n' +
+        '    }\n' +
+        '  }\n' +
+        '}';
+    } else if (wireCase === 'edited') {
+      serverTitle = 'Server holds L1 (' + esc(ex.t2old) + ' → ' + esc(ex.t2new) + ')';
+      serverJson =
+        '{\n' +
+        '  <span class="hl-ok">"tag": "L1"</span>, /* list unchanged */\n' +
+        '  "tools": [\n' +
+        '    { "name": "' + esc(ex.unchangedTool) + '",\n' +
+        '      "tag": "' + esc(ex.t1) + '" },\n' +
+        '    { "name": "' + esc(ex.changedTool) + '",\n' +
+        '      <span class="hl-bad">"tag": "' + esc(ex.t2new) + '"</span> }\n' +
+        '  ]\n' +
+        '}';
+      callTitle = 'Call ' + esc(ex.changedTool) + ' (prepared with ' + esc(ex.t2old) + ')';
+      callJson =
+        '{\n' +
+        '  "method": "tools/call",\n' +
+        '  "params": {\n' +
+        '    "name": "' + esc(ex.changedTool) + '",\n' +
+        '    "arguments": { ... },\n' +
+        '    "_meta": {\n' +
+        '      "io.modelcontextprotocol/knownTags":\n' +
+        '        { "tools/list": "L1" },\n' +
+        '      <span class="hl-bad">"io.modelcontextprotocol/primitiveTag"</span>:\n' +
+        '        <span class="hl-bad">"' + esc(ex.t2old) + '"</span>\n' +
+        '    }\n' +
+        '  }\n' +
+        '}';
+      respTitle = 'Server: Rejects before execution';
+      respJson =
+        '{\n' +
+        '  "error": {\n' +
+        '    <span class="hl-bad">"code": -32987</span>, /* illustrative */\n' +
+        '    "message": "Definitions changed...",\n' +
+        '    "data": {\n' +
+        '      "staleTags": {},\n' +
+        '      <span class="hl-bad">"stalePrimitive"</span>: {\n' +
+        '        "name": "' + esc(ex.changedTool) + '",\n' +
+        '        <span class="hl-bad">"tag": "' + esc(ex.t2old) + '"</span>\n' +
+        '      }\n' +
+        '    }\n' +
+        '  }\n' +
+        '}';
+    } else {
+      serverTitle = 'Server holds L1 (' + esc(ex.t2old) + ' → ' + esc(ex.t2new) + ')';
+      serverJson =
+        '{\n' +
+        '  <span class="hl-ok">"tag": "L1"</span>, /* list unchanged */\n' +
+        '  "tools": [\n' +
+        '    { "name": "' + esc(ex.unchangedTool) + '",\n' +
+        '      <span class="hl-ok">"tag": "' + esc(ex.t1) + '"</span> },\n' +
+        '    { "name": "' + esc(ex.changedTool) + '",\n' +
+        '      "tag": "' + esc(ex.t2new) + '" }\n' +
+        '  ]\n' +
+        '}';
+      callTitle = 'Call ' + esc(ex.unchangedTool) + ' (prepared from L1)';
+      callJson =
+        '{\n' +
+        '  "method": "tools/call",\n' +
+        '  "params": {\n' +
+        '    "name": "' + esc(ex.unchangedTool) + '",\n' +
+        '    "arguments": { ... },\n' +
+        '    "_meta": {\n' +
+        '      <span class="hl-ok">"io.modelcontextprotocol/knownTags"</span>:\n' +
+        '        <span class="hl-ok">{ "tools/list": "L1" }</span>,\n' +
+        '      <span class="hl-ok">"io.modelcontextprotocol/primitiveTag"</span>:\n' +
+        '        <span class="hl-ok">"' + esc(ex.t1) + '"</span>\n' +
+        '    }\n' +
+        '  }\n' +
+        '}';
+      respTitle = 'Server: Runs cleanly, no hint';
+      respJson =
+        '{\n' +
+        '  "result": {\n' +
+        '    "resultType": "complete",\n' +
+        '    "content": [\n' +
+        '      { "type": "text", "text": "Done." }\n' +
+        '    ],\n' +
+        '    "isError": false\n' +
+        '  } /* L1 and ' + esc(ex.t1) + ' both match */\n' +
+        '}';
+    }
     return (
-      '<div class="wire-pane"><h4>' + listTitle + '</h4><pre>' + listJson + '</pre></div>' +
-      '<div class="wire-pane"><h4>' + callTitle + '</h4><pre>' + callJson + '</pre></div>'
+      '<div class="wire-pane"><h4>' + serverTitle + '</h4><pre>' + serverJson + '</pre></div>' +
+      '<div class="wire-pane"><h4>' + callTitle + '</h4><pre>' + callJson + '</pre></div>' +
+      '<div class="wire-pane"><h4>' + respTitle + '</h4><pre>' + respJson + '</pre></div>'
     );
   }
 
@@ -1604,8 +2139,14 @@ details.wire-details summary::-webkit-details-marker { display: none; }
     document.querySelectorAll('[data-mode]').forEach(function (btn) {
       btn.setAttribute('aria-checked', String(btn.getAttribute('data-mode') === state.mode));
     });
+    document.querySelectorAll('[data-change]').forEach(function (btn) {
+      btn.setAttribute('aria-checked', String(btn.getAttribute('data-change') === state.change));
+    });
     document.querySelectorAll('[data-gran]').forEach(function (btn) {
       btn.setAttribute('aria-checked', String(btn.getAttribute('data-gran') === state.gran));
+    });
+    document.querySelectorAll('[data-wire]').forEach(function (btn) {
+      btn.setAttribute('aria-checked', String(btn.getAttribute('data-wire') === state.wire));
     });
 
     document.querySelectorAll('[data-drift]').forEach(function (btn) {
@@ -1655,9 +2196,11 @@ details.wire-details summary::-webkit-details-marker { display: none; }
       'Client cached <code>L1</code>, server updated <code>' + esc(sol.changedTool) + '</code> (<code>' + esc(sol.changedEdit) + '</code>) to <code>L2</code>, and the client calls <code>' + esc(sol.changedCall) + '</code> echoing <code>L1</code>.';
     document.getElementById('base-svg-wrap').innerHTML = renderBaseSvg(sol, state.mode);
     document.getElementById('wire-excerpts-list').innerHTML = renderWireList(sol, state.mode);
-    document.getElementById('scale-intro').innerHTML = sol.scaleIntro;
-    renderCatalogGrid(sol, state.gran);
-    document.getElementById('wire-excerpts-scale').innerHTML = renderWireScale(sol, state.gran === 'prim');
+    document.getElementById('scale-intro').innerHTML =
+      state.change === 'add' ? sol.scaleIntroAdd : sol.scaleIntroEdit;
+    renderCatalogGrid(sol, state.change, state.gran);
+    renderMechanicsTable(sol);
+    document.getElementById('wire-excerpts-scale').innerHTML = renderWireScale(sol, state.wire);
 
     document.getElementById('topology-rows').innerHTML = topologies.map(function (row) {
       return (
@@ -1708,11 +2251,31 @@ details.wire-details summary::-webkit-details-marker { display: none; }
     });
   });
 
+  document.querySelectorAll('[data-goto-tab]').forEach(function (link) {
+    link.addEventListener('click', function (e) {
+      e.preventDefault();
+      state.tab = link.getAttribute('data-goto-tab');
+      syncUrlParams();
+      render();
+      window.scrollTo(0, 0);
+    });
+  });
+
   document.querySelectorAll('[data-mode]').forEach(function (btn) {
     btn.addEventListener('click', function () { state.mode = btn.getAttribute('data-mode'); render(); });
   });
+  document.querySelectorAll('[data-change]').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      state.change = btn.getAttribute('data-change');
+      state.wire = state.change === 'add' ? 'added' : 'untouched';
+      render();
+    });
+  });
   document.querySelectorAll('[data-gran]').forEach(function (btn) {
     btn.addEventListener('click', function () { state.gran = btn.getAttribute('data-gran'); render(); });
+  });
+  document.querySelectorAll('[data-wire]').forEach(function (btn) {
+    btn.addEventListener('click', function () { state.wire = btn.getAttribute('data-wire'); render(); });
   });
 
   render();
