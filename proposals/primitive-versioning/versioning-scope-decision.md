@@ -120,7 +120,7 @@ hashing full primitive bodies into the collection tag on every edit:
 **Cold-start trade-off and when to bump both:** Keeping `L1` unchanged during an
 in-place edit means a cold-start check that compares only collection `knownTags`
 (for example via `server/discover` or `subscriptions/listen`) will not detect
-that edit until the edited primitive is invoked or the collection is refreshed. When a
+that edit until `ttlMs` expires or the edited primitive is invoked. When a
 description edit changes *whether* a model or caller would choose that primitive
 over others on cold start, the server should bump `L1 -> L2` as well.
 
@@ -311,7 +311,7 @@ which of two refresh responses is newer, and request ordering alone cannot
 establish which replica has the latest catalog during a rolling deploy. Clients
 should serialize or single-flight refreshes per collection key so a delayed
 response cannot overwrite a completed refresh, while preserving existing
-[`cacheScope`
+[freshness (`ttlMs`) and `cacheScope`
 rules](https://modelcontextprotocol.io/specification/draft/server/utilities/caching).
 
 ## Relationship to HTTP ETags

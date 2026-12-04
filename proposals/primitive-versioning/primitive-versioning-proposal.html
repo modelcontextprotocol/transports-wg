@@ -921,7 +921,7 @@ details.wire-details summary::-webkit-details-marker { display: none; }
   <section class="tabpanel" id="panel-problem" role="tabpanel" aria-labelledby="tab-btn-problem">
     <div class="opening-prose">
       <p>
-        Clients discover a tool once and invoke it later &mdash; across an in-memory or TTL cache, a saved startup cache, or a pause for user approval. A call can satisfy the current input schema even when an argument&rsquo;s meaning or the tool&rsquo;s UI metadata has changed.
+        Clients discover a tool once and invoke it later &mdash; across a TTL cache (<code>ttlMs</code>), a saved startup cache, or a pause for user approval. A call can satisfy the current input schema even when an argument&rsquo;s meaning or the tool&rsquo;s UI metadata has changed.
       </p>
       <p>
         <strong>An ordinary <code>tools/call</code> request does not reliably identify the definition the client used.</strong>
@@ -981,7 +981,7 @@ details.wire-details summary::-webkit-details-marker { display: none; }
         <div class="hairline-col">
           <h3>TTLs are hints, not guarantees</h3>
           <p>
-            A TTL hints how long a result may be treated as fresh, yet the definition on the server may change sooner &mdash; and <code>cacheScope</code> only controls who may reuse a cached entry. Clients also reuse persisted lists at startup without re-checking freshness to cut latency.
+            <code>ttlMs</code> hints how long a result may be treated as fresh; the definition may change sooner. <code>cacheScope</code> controls who may reuse it. Clients also reuse persisted lists at startup without re-checking freshness to cut latency.
           </p>
         </div>
         <div class="hairline-col">
@@ -1064,7 +1064,7 @@ details.wire-details summary::-webkit-details-marker { display: none; }
   <section class="tabpanel" id="panel-solution" role="tabpanel" aria-labelledby="tab-btn-solution" hidden>
     <div class="sol-lead">
       <p>
-        Add an opaque <code>tag</code> to cacheable list responses (such as <code>tools/list</code>) alongside <code>cacheScope</code>. When a client prepares a call, it keeps that tag and echoes it on <code>tools/call</code> — even if its local cache refreshes before the call is sent.
+        Add an opaque <code>tag</code> to cacheable list responses (such as <code>tools/list</code>) alongside <code>ttlMs</code> and <code>cacheScope</code>. When a client prepares a call, it keeps that tag and echoes it on <code>tools/call</code> — even if its local cache refreshes before the call is sent.
       </p>
       <p>
         Backwards compatibility comes from three server behaviors: reject before running, accept and signal stale, or ignore.
@@ -1112,7 +1112,7 @@ details.wire-details summary::-webkit-details-marker { display: none; }
 
       <details class="wire-details">
         <summary>+ Show illustrative wire JSON excerpts</summary>
-        <p class="drift-footnote" style="margin-top:8px"><strong>Attribution:</strong> <code>resultType: "complete"</code> and <code>cacheScope</code> are in the <a href="https://modelcontextprotocol.io/specification/draft/server/utilities/caching" target="_blank" rel="noopener noreferrer">MCP caching draft</a>. Highlighted fields (<code>tag</code>, <code>io.modelcontextprotocol/knownTags</code>, <code>staleTags</code>, <code>-32987</code>) are illustrative spellings from <a href="https://github.com/modelcontextprotocol/transports-wg/blob/sep/definition-digests/proposals/XXXX-definition-tags.md" target="_blank" rel="noopener noreferrer"><code>#57</code></a>; exact wire layout remains open.</p>
+        <p class="drift-footnote" style="margin-top:8px"><strong>Attribution:</strong> <code>resultType: "complete"</code>, <code>ttlMs</code>, and <code>cacheScope</code> are in the <a href="https://modelcontextprotocol.io/specification/draft/server/utilities/caching" target="_blank" rel="noopener noreferrer">MCP caching draft</a>. Highlighted fields (<code>tag</code>, <code>io.modelcontextprotocol/knownTags</code>, <code>staleTags</code>, <code>-32987</code>) are illustrative spellings from <a href="https://github.com/modelcontextprotocol/transports-wg/blob/sep/definition-digests/proposals/XXXX-definition-tags.md" target="_blank" rel="noopener noreferrer"><code>#57</code></a>; exact wire layout remains open.</p>
         <div class="wire-grid" id="wire-excerpts-list"></div>
       </details>
 
@@ -1204,7 +1204,7 @@ details.wire-details summary::-webkit-details-marker { display: none; }
       <details class="wire-details">
         <summary>+ Show illustrative wire JSON for each rate combination</summary>
         <div class="wire-toolbar">
-          <p class="drift-footnote" style="margin:0"><strong>Attribution:</strong> <code>resultType</code> and <code>cacheScope</code> are in the <a href="https://modelcontextprotocol.io/specification/draft/server/utilities/caching" target="_blank" rel="noopener noreferrer">MCP caching draft</a>; highlighted tag fields and <code>-32987</code> are illustrative proposal spellings (<a href="https://github.com/modelcontextprotocol/transports-wg/blob/sep/definition-digests/proposals/XXXX-definition-tags.md" target="_blank" rel="noopener noreferrer"><code>#57</code></a>, <a href="https://github.com/modelcontextprotocol/transports-wg/blob/docs/primitive-versioning-scope/proposals/primitive-versioning/versioning-scope-decision.md" target="_blank" rel="noopener noreferrer"><code>#75</code></a>).</p>
+          <p class="drift-footnote" style="margin:0"><strong>Attribution:</strong> <code>resultType</code>, <code>ttlMs</code>, and <code>cacheScope</code> are in the <a href="https://modelcontextprotocol.io/specification/draft/server/utilities/caching" target="_blank" rel="noopener noreferrer">MCP caching draft</a>; highlighted tag fields and <code>-32987</code> are illustrative proposal spellings (<a href="https://github.com/modelcontextprotocol/transports-wg/blob/sep/definition-digests/proposals/XXXX-definition-tags.md" target="_blank" rel="noopener noreferrer"><code>#57</code></a>, <a href="https://github.com/modelcontextprotocol/transports-wg/blob/docs/primitive-versioning-scope/proposals/primitive-versioning/versioning-scope-decision.md" target="_blank" rel="noopener noreferrer"><code>#75</code></a>).</p>
           <div class="segmented" role="radiogroup" aria-label="Wire trace scenario">
             <button type="button" role="radio" aria-checked="true" data-wire="untouched">Untouched tool (L1 = L1)</button>
             <button type="button" role="radio" aria-checked="false" data-wire="added">After tool added (L1 ≠ L2)</button>
@@ -1260,7 +1260,7 @@ details.wire-details summary::-webkit-details-marker { display: none; }
           <strong>Why separate fields instead of a compound <code>L1:T1</code> string:</strong> Even with <code>L1:T1</code> on each tool, the list response still needs its own <code>tag</code> for empty catalogs, pagination checks, and <code>server/discover</code>. Baking <code>L1</code> into opaque tool tags repeats <code>L1</code> on every tool, rewrites all <em>N</em> tool tags whenever one tool is added (<code>L1:M1&nbsp;&rarr;&nbsp;L2:M1</code>), collides when a tool is shared across groups, and forces gateways to parse strings instead of forwarding <code>primitiveTag</code> directly &mdash; whereas separate fields stay wire-compatible with list-only clients and servers.
         </p>
         <p class="guardrail-note">
-          <strong>When a tool edit should also bump <code>L1&nbsp;&rarr;&nbsp;L2</code>:</strong> Keeping <code>L1</code> unchanged during a tool edit means a cold-start check sending only <code>knownTags</code> on <code>server/discover</code> will not notice the edit until that tool is called or the list is refreshed. If a description change affects <em>whether</em> a model should pick the tool in the first place (or alters pagination order), bump <code>L1&nbsp;&rarr;&nbsp;L2</code> as well (<a href="https://github.com/modelcontextprotocol/transports-wg/blob/docs/primitive-versioning-scope/proposals/primitive-versioning/versioning-scope-decision.md" target="_blank" rel="noopener noreferrer"><code>versioning-scope-decision.md</code></a>).
+          <strong>When a tool edit should also bump <code>L1&nbsp;&rarr;&nbsp;L2</code>:</strong> Keeping <code>L1</code> unchanged during a tool edit means a cold-start check sending only <code>knownTags</code> on <code>server/discover</code> will not notice the edit until <code>ttlMs</code> expires or that tool is called. If a description change affects <em>whether</em> a model should pick the tool in the first place (or alters pagination order), bump <code>L1&nbsp;&rarr;&nbsp;L2</code> as well (<a href="https://github.com/modelcontextprotocol/transports-wg/blob/docs/primitive-versioning-scope/proposals/primitive-versioning/versioning-scope-decision.md" target="_blank" rel="noopener noreferrer"><code>versioning-scope-decision.md</code></a>).
         </p>
       </footer>
     </div>
@@ -1273,7 +1273,7 @@ details.wire-details summary::-webkit-details-marker { display: none; }
     minimal: {
       drift: {
         unit: {
-          clientDescHtml: 'Read <code>v1</code> description (cached in session or reused at startup): <code>combine(a, b)</code> returns <strong>a + b</strong>.',
+          clientDescHtml: 'Read <code>v1</code> description (fresh within <code>ttlMs</code> or reused at startup): <code>combine(a, b)</code> returns <strong>a + b</strong>.',
           clientCode: 'Intent: 10 + 4 = 14',
           clientAmber: false,
           wireCode: 'combine(a: 10, b: 4)',
@@ -1321,7 +1321,7 @@ details.wire-details summary::-webkit-details-marker { display: none; }
     hf: {
       drift: {
         unit: {
-          clientDescHtml: 'Read <code>v1</code> description (cached in session or reused at startup): <code>timeout</code> is in <strong>minutes</strong>.',
+          clientDescHtml: 'Read <code>v1</code> description (fresh within <code>ttlMs</code> or reused at startup): <code>timeout</code> is in <strong>minutes</strong>.',
           clientCode: 'Intent: 30-minute training job',
           clientAmber: false,
           wireCode: 'hf_job_run(timeout: 30)',
@@ -1369,7 +1369,7 @@ details.wire-details summary::-webkit-details-marker { display: none; }
     db: {
       drift: {
         unit: {
-          clientDescHtml: 'Read <code>v1</code> schema (cached in session or reused at startup): <code>create_instance</code> lists supported Postgres versions up to <strong>POSTGRES_18</strong>.',
+          clientDescHtml: 'Read <code>v1</code> schema (fresh within <code>ttlMs</code> or reused at startup): <code>create_instance</code> lists supported Postgres versions up to <strong>POSTGRES_18</strong>.',
           clientCode: 'Intent: latest Postgres (saw up to 18)',
           clientAmber: false,
           wireCode: 'create_instance("POSTGRES_18")',
@@ -1557,7 +1557,7 @@ details.wire-details summary::-webkit-details-marker { display: none; }
         '<text x="26" y="45" font-family="Inter, sans-serif" font-size="13.5" font-weight="600" fill="#0F172A">Client <tspan font-weight="400" fill="#475569">(TTL or startup cache)</tspan></text>' +
         '<text x="26" y="84" font-family="Inter, sans-serif" font-size="13" fill="#334155">Holds ' + esc(t.v1Short) + '</text>' +
         '<text x="26" y="111" font-family="JetBrains Mono, monospace" font-size="13" font-weight="500" fill="#0F172A">' + esc(t.callMono) + '</text>' +
-        '<text x="26" y="138" font-family="Inter, sans-serif" font-size="13" fill="#475569">Session or startup cache reused</text>' +
+        '<text x="26" y="138" font-family="Inter, sans-serif" font-size="13" fill="#475569">Within ttlMs, or startup cache reused</text>' +
 
         /* Lanes between Client (332) and Server (648) */
         '<path d="M 648 62 L 340 62" fill="none" stroke="#1D4ED8" stroke-width="1.6" stroke-dasharray="5 3" marker-end="url(#arr-list-s1)"/>' +
@@ -1733,7 +1733,7 @@ details.wire-details summary::-webkit-details-marker { display: none; }
         '<rect x="22" y="144" width="262" height="32" rx="4" fill="' + replyBg + '" stroke="' + replyBd + '" stroke-width="1"/>' +
         '<text x="32" y="164" font-family="Inter, sans-serif" font-size="12" font-weight="500" fill="' + replyColor + '">' + esc(clientFooter) + '</text>' +
         '<path d="M 654 48 L 304 48" fill="none" stroke="#1D4ED8" stroke-width="1.5" stroke-dasharray="5 3" marker-end="url(#a-blue)"/>' +
-        '<text x="475" y="36" text-anchor="middle" font-family="Inter, sans-serif" font-size="12.5" font-weight="600" fill="#1D4ED8">① tools/list → tag: "L1"</text>' +
+        '<text x="475" y="36" text-anchor="middle" font-family="Inter, sans-serif" font-size="12.5" font-weight="600" fill="#1D4ED8">① tools/list → tag: "L1", ttlMs: 300000</text>' +
         '<path d="M 296 104 L 646 104" fill="none" stroke="#0F172A" stroke-width="1.6" marker-end="url(#a-ink)"/>' +
         '<text x="475" y="92" text-anchor="middle" font-family="Inter, sans-serif" font-size="12.5" font-weight="600" fill="#0F172A">② tools/call + knownTags: { "tools/list": "L1" }</text>' +
         '<path d="M 654 158 L 304 158" fill="none" stroke="' + replyColor + '" stroke-width="1.75" marker-end="url(#a-rep)"/>' +
@@ -2174,7 +2174,7 @@ details.wire-details summary::-webkit-details-marker { display: none; }
       {
         heading: '1. In-place deploy or stale startup cache',
         svg: renderSingleServerSvg(t),
-        howItHappens: 'The client reuses a cached list within a session or invokes optimistically from a persisted startup list without re-checking, while the single server replaces <code>v1</code> with <code>v2</code> in place.',
+        howItHappens: 'The client reuses a fresh list within <code>ttlMs</code> or invokes optimistically from a persisted startup list without re-checking, while the single server replaces <code>v1</code> with <code>v2</code> in place.',
         whyHard: 'Because <code>v1</code> is overwritten in place and arguments still pass <code>v2</code> schema validation, neither side sees that the contract changed.'
       },
       {
