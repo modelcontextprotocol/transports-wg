@@ -921,7 +921,7 @@ details.wire-details summary::-webkit-details-marker { display: none; }
   <section class="tabpanel" id="panel-problem" role="tabpanel" aria-labelledby="tab-btn-problem">
     <div class="opening-prose">
       <p>
-        Clients discover a tool once and invoke it later &mdash; across a TTL cache (<code>ttlMs</code>), a saved startup cache, or a pause for user approval. A call can satisfy the current input schema even when an argument&rsquo;s meaning or the tool&rsquo;s UI metadata has changed.
+        Clients discover a tool once and invoke it later &mdash; across a TTL cache (<code>ttlMs</code>), a saved startup cache, or a pause for user approval. A call can satisfy the current input schema even when a tool&rsquo;s description, allowed enum options, or UI metadata has changed.
       </p>
       <p>
         <strong>An ordinary <code>tools/call</code> request does not reliably identify the definition the client used.</strong>
@@ -933,7 +933,7 @@ details.wire-details summary::-webkit-details-marker { display: none; }
       <div class="section-head">
         <h2>Silent drift on a valid call</h2>
         <div class="segmented" role="radiogroup" aria-label="Silent drift variant">
-          <button type="button" role="radio" aria-checked="true" data-drift="unit">Unit / behavior change</button>
+          <button type="button" role="radio" aria-checked="true" data-drift="unit">Description / enum drift</button>
           <button type="button" role="radio" aria-checked="false" data-drift="metadata">Metadata-only change</button>
           <button type="button" role="radio" aria-checked="false" data-drift="approval">Paused for approval</button>
         </div>
@@ -1055,7 +1055,7 @@ details.wire-details summary::-webkit-details-marker { display: none; }
 
     <div class="topo-closing">
       <p>
-        <strong>Takeaway:</strong> Phased expand-and-contract schemas help with argument shape during rollouts, but cannot expose silent unit drift or calls prepared from stale startup caches. A definition reference could expose that the call was prepared before the confirmation UI was added. It would not prove that the client displayed the dialog. Because MCP is a transport-agnostic RPC protocol (including <code>stdio</code> without HTTP headers), traditional HTTP mechanisms like <code>ETag</code> and <code>If-Match</code> are not a direct fit: they describe a single HTTP resource representation rather than the tool or catalog definitions an RPC call depends on.
+        <strong>Takeaway:</strong> Phased expand-and-contract schemas help with argument shape during rollouts, but cannot expose silent description or enum drift or calls prepared from stale startup caches. A definition reference could expose that the call was prepared before the confirmation UI was added. It would not prove that the client displayed the dialog. Because MCP is a transport-agnostic RPC protocol (including <code>stdio</code> without HTTP headers), traditional HTTP mechanisms like <code>ETag</code> and <code>If-Match</code> are not a direct fit: they describe a single HTTP resource representation rather than the tool or catalog definitions an RPC call depends on.
       </p>
     </div>
   </section>
@@ -1087,7 +1087,7 @@ details.wire-details summary::-webkit-details-marker { display: none; }
         <div class="outcome-col">
           <h3><span class="dot dot-warn"></span>Reject before running</h3>
           <p>When the server cannot safely honor the older definition, it rejects before side effects and names the client&rsquo;s outdated tag (<code>L1</code>). The client refreshes, rebuilds, and decides whether to retry.</p>
-          <p class="outcome-meta">error -32987 (illustrative) · data.staleTags</p>
+          <p class="outcome-meta">error -32030 · data.staleTags</p>
         </div>
         <div class="outcome-col">
           <h3><span class="dot dot-ok"></span>Accept + signal stale</h3>
@@ -1112,12 +1112,15 @@ details.wire-details summary::-webkit-details-marker { display: none; }
 
       <details class="wire-details">
         <summary>+ Show illustrative wire JSON excerpts</summary>
-        <p class="drift-footnote" style="margin-top:8px"><strong>Attribution:</strong> <code>resultType: "complete"</code>, <code>ttlMs</code>, and <code>cacheScope</code> are in the <a href="https://modelcontextprotocol.io/specification/draft/server/utilities/caching" target="_blank" rel="noopener noreferrer">MCP caching draft</a>. Highlighted fields (<code>tag</code>, <code>io.modelcontextprotocol/knownTags</code>, <code>staleTags</code>, <code>-32987</code>) are illustrative spellings from <a href="https://github.com/modelcontextprotocol/transports-wg/blob/sep/definition-digests/proposals/XXXX-definition-tags.md" target="_blank" rel="noopener noreferrer"><code>#57</code></a>; exact wire layout remains open.</p>
+        <p class="drift-footnote" style="margin-top:8px"><strong>Attribution:</strong> <code>resultType: "complete"</code>, <code>ttlMs</code>, and <code>cacheScope</code> are in the <a href="https://modelcontextprotocol.io/specification/draft/server/utilities/caching" target="_blank" rel="noopener noreferrer">MCP caching draft</a>. Highlighted fields (<code>tag</code>, <code>io.modelcontextprotocol/knownTags</code>, <code>staleTags</code>, <code>-32030</code>) reflect the proposed <a href="https://github.com/modelcontextprotocol/transports-wg/blob/docs/primitive-versioning-scope/proposals/primitive-versioning/spec-changes-base-collection-tags.md" target="_blank" rel="noopener noreferrer">base specification changes</a> (superseding <a href="https://github.com/modelcontextprotocol/transports-wg/blob/sep/definition-digests/proposals/XXXX-definition-tags.md" target="_blank" rel="noopener noreferrer"><code>#57</code></a>).</p>
         <div class="wire-grid" id="wire-excerpts-list"></div>
       </details>
 
       <div class="topo-closing">
         <p>
+          <strong>Reference implementation:</strong> End-to-end collection tagging is running between <a href="https://github.com/evalstate/fast-agent/pull/1143" target="_blank" rel="noopener noreferrer"><code>fast-agent</code> (#1143)</a> and <a href="https://github.com/huggingface/hf-mcp-server/pull/307" target="_blank" rel="noopener noreferrer"><code>hf-mcp-server</code> (#266, #307)</a> &mdash; using a <code>_meta</code> facsimile alongside top-level <code>tag</code> so current MCP SDK parsers preserve tags without upstream breaking changes, supporting zero-round-trip optimistic startup caching, turn-pinned call tags across approval pauses, <code>staleTags</code> hints, and pre-execution rejection.
+        </p>
+        <p style="margin-top:10px">
           <strong>Base vs. optimization:</strong> A single list tag is the complete baseline &mdash; zero per-tool bytes and one check per call. Open <a href="?tab=scale" data-goto-tab="scale"><strong>Optimization: per-tool tags</strong></a> to see what changes if individual tools are also tagged so isolated tool edits do not invalidate the whole list.
         </p>
       </div>
@@ -1204,7 +1207,7 @@ details.wire-details summary::-webkit-details-marker { display: none; }
       <details class="wire-details">
         <summary>+ Show illustrative wire JSON for each rate combination</summary>
         <div class="wire-toolbar">
-          <p class="drift-footnote" style="margin:0"><strong>Attribution:</strong> <code>resultType</code>, <code>ttlMs</code>, and <code>cacheScope</code> are in the <a href="https://modelcontextprotocol.io/specification/draft/server/utilities/caching" target="_blank" rel="noopener noreferrer">MCP caching draft</a>; highlighted tag fields and <code>-32987</code> are illustrative proposal spellings (<a href="https://github.com/modelcontextprotocol/transports-wg/blob/sep/definition-digests/proposals/XXXX-definition-tags.md" target="_blank" rel="noopener noreferrer"><code>#57</code></a>, <a href="https://github.com/modelcontextprotocol/transports-wg/blob/docs/primitive-versioning-scope/proposals/primitive-versioning/versioning-scope-decision.md" target="_blank" rel="noopener noreferrer"><code>#75</code></a>).</p>
+          <p class="drift-footnote" style="margin:0"><strong>Attribution:</strong> <code>resultType</code>, <code>ttlMs</code>, and <code>cacheScope</code> are in the <a href="https://modelcontextprotocol.io/specification/draft/server/utilities/caching" target="_blank" rel="noopener noreferrer">MCP caching draft</a>; highlighted tag fields and <code>-32030</code> reflect the proposed <a href="https://github.com/modelcontextprotocol/transports-wg/blob/docs/primitive-versioning-scope/proposals/primitive-versioning/spec-changes-per-primitive-tags.md" target="_blank" rel="noopener noreferrer">per-primitive specification changes</a> (<a href="https://github.com/modelcontextprotocol/transports-wg/blob/docs/primitive-versioning-scope/proposals/primitive-versioning/versioning-scope-decision.md" target="_blank" rel="noopener noreferrer"><code>#75</code></a>).</p>
           <div class="segmented" role="radiogroup" aria-label="Wire trace scenario">
             <button type="button" role="radio" aria-checked="true" data-wire="untouched">Untouched tool (L1 = L1)</button>
             <button type="button" role="radio" aria-checked="false" data-wire="added">After tool added (L1 ≠ L2)</button>
@@ -1233,7 +1236,7 @@ details.wire-details summary::-webkit-details-marker { display: none; }
           <tbody>
             <tr>
               <td><strong>Discovery responses</strong><br><code>tools/list</code>, <code>prompts/list</code>, &hellip;</td>
-              <td>One optional <code>tag</code> on <code>CacheableResult</code> covering the collection (and <code>server/discover</code>).</td>
+              <td>One optional <code>tag</code> on <code>TaggedCacheableResult</code> covering list and discovery results (excluding <code>resources/read</code>).</td>
               <td>Also optional <code>tag</code> on each <code>Tool</code>, <code>Prompt</code>, <code>Resource</code>, and <code>ResourceTemplate</code> &mdash; deterministic across replicas and stripped when hashing the list <code>tag</code>.</td>
             </tr>
             <tr>
@@ -1263,6 +1266,12 @@ details.wire-details summary::-webkit-details-marker { display: none; }
           <strong>When a tool edit should also bump <code>L1&nbsp;&rarr;&nbsp;L2</code>:</strong> Keeping <code>L1</code> unchanged during a tool edit means a cold-start check sending only <code>knownTags</code> on <code>server/discover</code> will not notice the edit until <code>ttlMs</code> expires or that tool is called. If a description change affects <em>whether</em> a model should pick the tool in the first place (or alters pagination order), bump <code>L1&nbsp;&rarr;&nbsp;L2</code> as well (<a href="https://github.com/modelcontextprotocol/transports-wg/blob/docs/primitive-versioning-scope/proposals/primitive-versioning/versioning-scope-decision.md" target="_blank" rel="noopener noreferrer"><code>versioning-scope-decision.md</code></a>).
         </p>
       </footer>
+
+      <div class="topo-closing">
+        <p>
+          <strong>Reference implementation &amp; proposed spec diffs:</strong> <a href="https://github.com/evalstate/fast-agent/pull/1143" target="_blank" rel="noopener noreferrer"><code>fast-agent</code> (#1143)</a> and <a href="https://github.com/huggingface/hf-mcp-server/pull/307" target="_blank" rel="noopener noreferrer"><code>hf-mcp-server</code> (#307)</a> also implement per-tool <code>primitiveTag</code> pinning and unchanged-tool pass-through today. Exact specification diffs are separated into <a href="https://github.com/modelcontextprotocol/transports-wg/blob/docs/primitive-versioning-scope/proposals/primitive-versioning/spec-changes-base-collection-tags.md" target="_blank" rel="noopener noreferrer"><code>spec-changes-base-collection-tags.md</code></a> and <a href="https://github.com/modelcontextprotocol/transports-wg/blob/docs/primitive-versioning-scope/proposals/primitive-versioning/spec-changes-per-primitive-tags.md" target="_blank" rel="noopener noreferrer"><code>spec-changes-per-primitive-tags.md</code></a>.
+        </p>
+      </div>
     </div>
   </section>
 </div>
@@ -1321,62 +1330,62 @@ details.wire-details summary::-webkit-details-marker { display: none; }
     hf: {
       drift: {
         unit: {
-          clientDescHtml: 'Read <code>v1</code> description (fresh within <code>ttlMs</code> or reused at startup): <code>timeout</code> is in <strong>minutes</strong>.',
-          clientCode: 'Intent: 30-minute training job',
+          clientDescHtml: 'Read <code>v1</code> schema (fresh within <code>ttlMs</code> or reused at startup): <code>hf_repo_create</code> restricts <code>visibility</code> enum to <code>["public", "private"]</code>.',
+          clientCode: 'Intent: org-SSO Space (picked "private")',
           clientAmber: false,
-          wireCode: 'hf_job_run(timeout: 30)',
-          wireDescHtml: '<code>inputSchema</code> checks <code>timeout: number</code>. <code>30</code> satisfies validation; no field identifies <code>v1</code>.',
+          wireCode: 'hf_repo_create("private")',
+          wireDescHtml: '<code>visibility: "private"</code> is still a valid enum value in <code>v2</code>. Validation passes; no field identifies <code>v1</code>.',
           serverAmber: false,
-          serverVerdict: 'Silent unit mismatch',
-          serverDescHtml: '<code>v2</code> updated <code>timeout</code> to <strong>seconds</strong>. Validation passes; a <strong>30-minute</strong> job is killed after <strong>30 seconds</strong>.'
+          serverVerdict: 'Silent stale enum choice',
+          serverDescHtml: '<code>v2</code> added <strong>"protected"</strong> (org-SSO Space access) to the <code>visibility</code> enum. Validation passes; the server creates a <strong>private</strong> Space (locking out org viewers) and cannot tell the model never saw <strong>"protected"</strong>.'
         },
         metadata: {
-          clientDescHtml: 'Cached <code>v1</code> definition had no <code>_meta.ui</code> spend-confirmation dialog. Client prepares and sends the call directly.',
+          clientDescHtml: 'Cached <code>v1</code> definition had no <code>_meta.ui</code> billing confirmation dialog for paid Space GPU hardware. Client prepares and sends the call directly.',
           clientCode: 'Prepared before spend UI existed',
           clientAmber: false,
-          wireCode: 'hf_job_run(flavor: "a100-large", script: "eval.py")',
+          wireCode: 'hf_repo_create(flavor: "h200")',
           wireDescHtml: '<code>inputSchema</code> did not change in <code>v2</code>. The request payload looks identical whether a dialog was defined or not.',
           serverAmber: false,
           serverVerdict: 'Prepared without v2 UI metadata',
-          serverDescHtml: '<code>v2</code> added a <code>_meta.ui</code> spend-confirmation dialog without changing <code>inputSchema</code>. Paid GPU job runs without seeing <code>v2</code>.'
+          serverDescHtml: '<code>v2</code> added a <code>_meta.ui</code> spend-confirmation dialog without changing <code>inputSchema</code>. Paid GPU Space starts billing from creation without seeing <code>v2</code>.'
         },
         approval: {
-          clientDescHtml: 'Builds <code>timeout: 30</code> (<strong>30 min</strong>) and pauses for approval. While waiting, a background refresh updates the local cache to <code>v2</code> (<strong>seconds</strong>).',
+          clientDescHtml: 'Builds <code>visibility: "private"</code> ("org-SSO Space") and pauses for approval. While waiting, a background refresh updates the local cache to <code>v2</code> (adds <strong>"protected"</strong> to enum).',
           clientCode: 'Cache is now v2 · Prepared call still v1',
           clientAmber: true,
-          wireCode: 'hf_job_run(timeout: 30)',
-          wireDescHtml: 'User clicks <strong>Approve</strong>. The already-prepared call fires with <code>30</code> &mdash; refreshing the cache did not rebuild the call.',
+          wireCode: 'hf_repo_create("private")',
+          wireDescHtml: 'User clicks <strong>Approve</strong>. The already-prepared call fires with <code>"private"</code> &mdash; refreshing the cache did not rebuild the call.',
           serverAmber: true,
           serverVerdict: 'Stale call fires despite fresh cache',
-          serverDescHtml: 'Even though the client cache holds <code>v2</code>, the approved payload still reflects <code>v1</code> and runs with a <strong>30-second</strong> timeout.'
+          serverDescHtml: 'Even though the client cache holds <code>v2</code> with <strong>"protected"</strong>, the approved payload still reflects <code>v1</code> and creates a <strong>private</strong> Space.'
         }
       },
       topo: {
-        callMono: 'hf_job_run(timeout: 30)',
-        v1Short: 'v1: timeout in minutes',
-        v2Short: 'v2: timeout in seconds',
-        singleServerLine: 'Interprets timeout: 30 as 30 seconds',
-        podALine: 'Advertises v1: hf_job_run (minutes)',
-        podBLine: 'Executes v2: hf_job_run (seconds)',
-        podBOutcome: 'Same number, different timeout',
-        rollingWhyHard: 'A refresh can hit A again. If the next call hits B, the number still validates with the wrong unit.',
-        backendAHeader: 'Backend A (catalog)',
+        callMono: 'hf_repo_create("private")',
+        v1Short: 'v1: visibility ["public","private"]',
+        v2Short: 'v2: adds "protected" to enum',
+        singleServerLine: 'Creates private Space (valid enum in v2)',
+        podALine: 'Advertises v1: public | private',
+        podBLine: 'Executes v2: public | private | protected',
+        podBOutcome: 'Valid enum, wrong Space access tier',
+        rollingWhyHard: 'A refresh can hit A again. If the next call hits B, "private" still validates even though B supports "protected" org-SSO Spaces.',
+        backendAHeader: 'Backend A (discovery)',
         backendAOwns: 'Owns: hf_models_search (v1, unchanged)',
-        backendBHeader: 'Backend B (compute / billing)',
-        backendBOwns: 'Owns: hf_job_run → deployed v2 (seconds + UI)'
+        backendBHeader: 'Backend B (repos & Spaces)',
+        backendBOwns: 'Owns: hf_repo_create → v2 (+ "protected")'
       }
     },
     db: {
       drift: {
         unit: {
-          clientDescHtml: 'Read <code>v1</code> schema (fresh within <code>ttlMs</code> or reused at startup): <code>create_instance</code> lists supported Postgres versions up to <strong>POSTGRES_18</strong>.',
+          clientDescHtml: 'Read <code>v1</code> description (fresh within <code>ttlMs</code> or reused at startup): <code>create_instance</code> description lists supported Postgres versions up to <strong>POSTGRES_18</strong>.',
           clientCode: 'Intent: latest Postgres (saw up to 18)',
           clientAmber: false,
           wireCode: 'create_instance("POSTGRES_18")',
-          wireDescHtml: '<code>"POSTGRES_18"</code> is still a valid enum value in <code>v2</code>. Validation passes; no field identifies <code>v1</code>.',
+          wireDescHtml: '<code>inputSchema</code> (<code>database_version: string</code>) did not change in <code>v2</code>. <code>"POSTGRES_18"</code> passes validation; no field identifies <code>v1</code>.',
           serverAmber: false,
           serverVerdict: 'Silent stale choice',
-          serverDescHtml: '<code>v2</code> rolled out <strong>POSTGRES_19</strong> in the schema enum. Validation passes; the server provisions <strong>Postgres 18</strong> and cannot tell the model never saw <strong>Postgres 19</strong>.'
+          serverDescHtml: '<code>v2</code> updated the <strong>description</strong> to list <strong>POSTGRES_19</strong> (same schema). Validation passes; the server provisions <strong>Postgres 18</strong> and cannot tell the model never saw <strong>Postgres 19</strong>.'
         },
         metadata: {
           clientDescHtml: 'Cached <code>v1</code> definition had no <code>_meta.ui</code> provisioning confirmation dialog. Client prepares and sends the call directly.',
@@ -1389,29 +1398,29 @@ details.wire-details summary::-webkit-details-marker { display: none; }
           serverDescHtml: '<code>v2</code> added a <code>_meta.ui</code> provisioning confirmation dialog without changing <code>inputSchema</code>. Instance provisioning runs without seeing <code>v2</code>.'
         },
         approval: {
-          clientDescHtml: 'Builds <code>database_version: "POSTGRES_18"</code> ("latest Postgres") and pauses for approval. While waiting, a background refresh updates the cache to <code>v2</code> (adds <strong>POSTGRES_19</strong>).',
+          clientDescHtml: 'Builds <code>database_version: "POSTGRES_18"</code> ("latest Postgres") and pauses for approval. While waiting, a background refresh updates the cache to <code>v2</code> (description adds <strong>POSTGRES_19</strong>).',
           clientCode: 'Cache is now v2 · Prepared call still v1',
           clientAmber: true,
           wireCode: 'create_instance("POSTGRES_18")',
           wireDescHtml: 'User clicks <strong>Approve</strong>. The already-prepared call fires with <code>"POSTGRES_18"</code> &mdash; refreshing the cache did not rebuild the call.',
           serverAmber: true,
           serverVerdict: 'Stale call fires despite fresh cache',
-          serverDescHtml: 'Even though the client cache holds <code>v2</code> with <strong>POSTGRES_19</strong>, the approved payload still reflects <code>v1</code> and provisions <strong>Postgres 18</strong>.'
+          serverDescHtml: 'Even though the client cache holds <code>v2</code> listing <strong>POSTGRES_19</strong>, the approved payload still reflects <code>v1</code> and provisions <strong>Postgres 18</strong>.'
         }
       },
       topo: {
         callMono: 'create_instance("POSTGRES_18")',
-        v1Short: 'v1: Postgres up to POSTGRES_18',
-        v2Short: 'v2: adds POSTGRES_19',
-        singleServerLine: 'Provisions Postgres 18 (valid enum in v2)',
-        podALine: 'Advertises v1: create_instance (≤ PG 18)',
-        podBLine: 'Executes v2: create_instance (≤ PG 19)',
-        podBOutcome: 'Valid enum, stale "latest" choice',
-        rollingWhyHard: 'A refresh can hit A again. If the next call hits B, "POSTGRES_18" still validates even though B supports POSTGRES_19.',
+        v1Short: 'v1 desc: Postgres up to PG 18',
+        v2Short: 'v2 desc: lists POSTGRES_19',
+        singleServerLine: 'Provisions Postgres 18 (same string schema)',
+        podALine: 'Advertises v1 desc: create_instance (≤ PG 18)',
+        podBLine: 'Executes v2: description lists PG 19',
+        podBOutcome: 'Same schema, stale "latest" choice',
+        rollingWhyHard: 'A refresh can hit A again. If the next call hits B, "POSTGRES_18" still validates (inputSchema never changed) even though B supports POSTGRES_19.',
         backendAHeader: 'Backend A (inventory)',
         backendAOwns: 'Owns: list_instances (v1, unchanged)',
         backendBHeader: 'Backend B (provisioning)',
-        backendBOwns: 'Owns: create_instance → deployed v2 (+ PG 19)'
+        backendBOwns: 'Owns: create_instance → v2 desc (+ PG 19)'
       }
     }
   };
@@ -1440,24 +1449,24 @@ details.wire-details summary::-webkit-details-marker { display: none; }
       ]
     },
     hf: {
-      changedTool: 'hf_job_run',
-      coupledPartner: 'hf_job_schedule',
-      addedTool: 'hf_job_cancel',
-      addedTag: 'X1',
-      changedCall: 'hf_job_run(timeout: 30)',
-      changedEdit: 'v1 (minutes) → v2 (seconds)',
-      changedSafeNote: 'Blocks 30s timeout (meant 30m)',
+      changedTool: 'hf_repo_create',
+      coupledPartner: 'hf_spaces_search',
+      addedTool: 'hf_buckets_list',
+      addedTag: 'B1',
+      changedCall: 'hf_repo_create("private")',
+      changedEdit: 'v1 (public|private) → v2 (+protected)',
+      changedSafeNote: 'Blocks private Space before seeing v2',
       unchangedTool: 'hf_models_search',
-      t1: 'M1', t2old: 'J1', t2new: 'J2',
-      scaleIntroEdit: 'In a 52-tool Hugging Face PTC catalog, two coupled tools in <strong>Jobs &amp; Compute</strong> (<code>hf_job_run</code> and <code>hf_job_schedule</code>) switch <code>timeout</code> from minutes to seconds. Catalog membership stays at 52 tools; the other 50 tools are untouched.',
-      scaleIntroAdd: 'In a 52-tool Hugging Face PTC catalog, <strong>Jobs &amp; Compute</strong> adds <code>hf_job_cancel</code> (52 → 53 tools). None of the existing 52 tool definitions change.',
+      t1: 'M1', t2old: 'R1', t2new: 'R2',
+      scaleIntroEdit: 'In a 52-tool Hugging Face PTC catalog, two coupled tools in <strong>Repos &amp; Spaces</strong> (<code>hf_repo_create</code> and <code>hf_spaces_search</code>) add <code>"protected"</code> to their Space visibility enum. Catalog membership stays at 52 tools; the other 50 tools are untouched.',
+      scaleIntroAdd: 'In a 52-tool Hugging Face PTC catalog, <strong>Repos &amp; Spaces</strong> adds <code>hf_buckets_list</code> (52 → 53 tools). None of the existing 52 tool definitions change.',
       groups: [
-        { name: 'Jobs & Compute', count: 7, changed: ['hf_job_run', 'hf_job_schedule'], sample: ['hf_jobs_list', 'hf_job_logs', 'hf_job_get'] },
+        { name: 'Repos & Spaces', count: 9, changed: ['hf_repo_create', 'hf_spaces_search'], sample: ['hf_repo_info', 'hf_repo_write_files', 'hf_space_invoke'] },
         { name: 'Discovery & Search', count: 10, changed: [], sample: ['hf_models_search', 'hf_trending', 'hf_hub_lookup'] },
-        { name: 'Repos & Files', count: 9, changed: [], sample: ['hf_repo_info', 'hf_repo_write', 'hf_repo_read'] },
+        { name: 'Jobs & Compute', count: 7, changed: [], sample: ['hf_job_run', 'hf_jobs_list', 'hf_job_logs'] },
         { name: 'Sandboxes', count: 7, changed: [], sample: ['hf_sandbox_create', 'hf_sandbox_exec', 'hf_sandbox_kill'] },
         { name: 'Datasets & Papers', count: 8, changed: [], sample: ['hf_dataset_rows', 'hf_papers_search', 'hf_daily_papers'] },
-        { name: 'People & Spaces', count: 11, changed: [], sample: ['hf_spaces_list', 'hf_profile_get', 'hf_space_invoke'] }
+        { name: 'People & Docs', count: 11, changed: [], sample: ['hf_whoami', 'hf_profile_get', 'hf_docs_search'] }
       ]
     },
     db: {
@@ -1466,11 +1475,11 @@ details.wire-details summary::-webkit-details-marker { display: none; }
       addedTool: 'failover_instance',
       addedTag: 'V1',
       changedCall: 'create_instance("POSTGRES_18")',
-      changedEdit: 'v1 (≤ PG 18) → v2 (+ PG 19)',
+      changedEdit: 'v1 desc (≤ PG 18) → v2 desc (+ PG 19)',
       changedSafeNote: 'Blocks PG 18 before model sees PG 19',
       unchangedTool: 'list_instances',
       t1: 'I1', t2old: 'C1', t2new: 'C2',
-      scaleIntroEdit: 'In a 52-tool Database Toolbox catalog, two coupled tools in <strong>Provisioning</strong> (<code>create_instance</code> and <code>clone_instance</code>) add <code>POSTGRES_19</code> to their version enum. Catalog membership stays at 52 tools; the other 50 tools are untouched.',
+      scaleIntroEdit: 'In a 52-tool Database Toolbox catalog, two coupled tools in <strong>Provisioning</strong> (<code>create_instance</code> and <code>clone_instance</code>) update their descriptions to add <code>POSTGRES_19</code> (with <code>inputSchema</code> unchanged). Catalog membership stays at 52 tools; the other 50 tools are untouched.',
       scaleIntroAdd: 'In a 52-tool Database Toolbox catalog, <strong>Provisioning</strong> adds <code>failover_instance</code> (52 → 53 tools). None of the existing 52 tool definitions change.',
       groups: [
         { name: 'Provisioning', count: 7, changed: ['create_instance', 'clone_instance'], sample: ['resize_instance', 'restart_instance', 'promote_replica'] },
@@ -1694,7 +1703,7 @@ details.wire-details summary::-webkit-details-marker { display: none; }
     var replyBg = isReject ? '#FEF2F2' : isAccept ? '#F0FDF4' : '#F8FAFC';
     var replyBd = isReject ? '#FCA5A5' : isAccept ? '#86EFAC' : '#CBD5E1';
     var replyArrowLabel = isReject
-      ? '③ error -32987 · staleTags: { "tools/list": "L1" }'
+      ? '③ error -32030 · staleTags: { "tools/list": "L1" }'
       : isAccept
         ? '③ result + staleTags: { "tools/list": "L1" }'
         : '③ result (unknown _meta ignored)';
@@ -1969,7 +1978,7 @@ details.wire-details summary::-webkit-details-marker { display: none; }
     if (mode === 'reject') {
       respTitle = 'Server response: Reject before running';
       respJson =
-        '{\n  "error": {\n    <span class="hl">"code": -32987</span>, /* illustrative */\n    "message": "Definitions changed; refresh before retrying.",\n    "data": {\n      <span class="hl">"staleTags": { "tools/list": "L1" }</span>\n    }\n  }\n}';
+        '{\n  "error": {\n    <span class="hl">"code": -32030</span>,\n    "message": "Definition tag mismatch; refresh before retrying.",\n    "data": {\n      <span class="hl">"staleTags": { "tools/list": "L1" }</span>\n    }\n  }\n}';
     } else if (mode === 'accept') {
       respTitle = 'Server response: Accept + signal stale';
       respJson =
@@ -2061,7 +2070,7 @@ details.wire-details summary::-webkit-details-marker { display: none; }
       respJson =
         '{\n' +
         '  "error": {\n' +
-        '    <span class="hl-bad">"code": -32987</span>, /* illustrative */\n' +
+        '    <span class="hl-bad">"code": -32030</span>,\n' +
         '    "message": "Definitions changed...",\n' +
         '    "data": {\n' +
         '      "staleTags": {},\n' +

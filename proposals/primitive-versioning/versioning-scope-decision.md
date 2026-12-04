@@ -6,7 +6,9 @@
   Smith](https://github.com/evalstate), [Sam
   Morrow](https://github.com/SamMorrowDrums)
 - **Related:** [Problem statement](problem-statement.md), [Interactive proposal
-  explainer](primitive-versioning-proposal.html), [Definition Tags
+  explainer](primitive-versioning-proposal.html), [Base spec
+  changes](spec-changes-base-collection-tags.md), [Per-primitive spec
+  changes](spec-changes-per-primitive-tags.md), [Definition Tags
   #57](https://github.com/modelcontextprotocol/transports-wg/pull/57), [List
   Cache Unit #77](https://github.com/modelcontextprotocol/transports-wg/pull/77)
 
@@ -140,7 +142,7 @@ both the collection tag and per-primitive tags on the cached entry.
 
 | Protocol surface | Base: Collection tags only | + Optimization: Per-primitive tags |
 | --- | --- | --- |
-| **Discovery responses** (`tools/list`, `prompts/list`, …) | Optional `tag` on `CacheableResult` covering the collection (plus `server/discover`). | Also optional `tag` on `Tool`, `Prompt`, `Resource`, and `ResourceTemplate` (stripped if computing a collection digest). |
+| **Discovery responses** (`tools/list`, `prompts/list`, …) | Optional `tag` on `TaggedCacheableResult` covering list and discovery results (excluding `resources/read`). | Also optional `tag` on `Tool`, `Prompt`, `Resource`, and `ResourceTemplate` (stripped if computing a collection digest). |
 | **Invocation request** (`params._meta`) | `knownTags` map (e.g. `{ "tools/list": "L1", "server/discover": "D1" }`) pinned at preparation time. | Same `knownTags`, plus `primitiveTag: "P1"` for the single invoked definition (`O(1)` per call). |
 | **Staleness hints & mismatch errors** (`result._meta`, `error.data`) | `staleTags: { "tools/list": "L1" \| null }` on accepted calls or mismatch rejections. | Also `stalePrimitive: { name, tag: "P1" }` when the invoked primitive changed while `L1` stayed `L1`. |
 | **Unchanged tool on a new replica** | Requires catalog history or a compatibility index if `L1` changed to `L2`. | Verified directly via stable `primitiveTag` (`S1 == S1`) with no prior catalog state. |
@@ -346,6 +348,42 @@ Finally, definition tags do not replace cache keys: authorization, negotiated
 capabilities, and server variants still determine cache partitioning, just as
 HTTP pairs `ETag` with request matching and
 [`Vary`](https://www.rfc-editor.org/rfc/rfc9111.html#section-4.1).
+
+## Reference implementation
+
+An end-to-end implementation spanning both the base collection-tag layer and
+the per-tool `primitiveTag` optimization is running across two codebases:
+
+- **Client — [`evalstate/fast-agent`](https://github.com/evalstate/fast-agent)**
+  (merged in [PR #1143](https://github.com/evalstate/fast-agent/pull/1143),
+  [PR #1144](https://github.com/evalstate/fast-agent/pull/1144)): persists
+  tagged `tools/list` catalogs in a salted disk cache (`<home>/cache/mcp-tools/`)
+  for zero-round-trip optimistic startup, pins `knownTags` and the invoked
+  tool's `primitiveTag` per prepared turn via `ContextVar`
+  (`PreparedToolTagContext`) so background refreshes or approval pauses cannot
+  overwrite in-flight calls, and handles both `staleTags` hints (refreshing
+  without replaying completed calls) and tag-mismatch rejections (refreshing
+  before replanning).
+- **Server — [`huggingface/hf-mcp-server`](https://github.com/huggingface/hf-mcp-server)**
+  (base layer merged in [PR #266](https://github.com/huggingface/hf-mcp-server/pull/266)–[#271](https://github.com/huggingface/hf-mcp-server/pull/271);
+  `_meta` facsimile, per-tool `primitiveTag`, and enforcement modes in
+  [PR #307](https://github.com/huggingface/hf-mcp-server/pull/307)): computes
+  deterministic SHA-256 tags for `tools/list`, `server/discover`, `skills/list`,
+  and individual tools, memoizes tags per caller/header selection in the
+  stateless HTTP transport, and supports configurable `reject`, `accept-stale`
+  (executing when `primitiveTag` matches while attaching `staleTags`), and
+  `ignore` modes.
+
+To interoperate without waiting for upstream MCP SDK schema updates, both sides
+use `_meta["io.modelcontextprotocol/tag"]` and
+`tool._meta["io.modelcontextprotocol/primitiveTag"]` alongside top-level `tag`
+so strict Pydantic/Zod response parsers do not strip tags. Remaining alignment
+deltas with the separated specification addenda
+([base](spec-changes-base-collection-tags.md) and
+[per-primitive](spec-changes-per-primitive-tags.md)) are small: decoupling the
+server's `tools/list` tag from full `Tool` bodies when `primitiveTag` is active
+so in-place single-tool edits keep `L1` unchanged, and emitting/checking
+`stalePrimitive` on compatible in-place edits to deduplicate parallel calls.
 
 ## Open questions for the specification
 
