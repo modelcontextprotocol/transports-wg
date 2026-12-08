@@ -390,10 +390,12 @@ so in-place single-tool edits keep `L1` unchanged, and emitting/checking
 - **Canonical coverage:** Which exact primitive fields (including `_meta` keys
   other than the tag itself, annotations, and localized strings) must be covered
   when computing deterministic tags?
-- **Participation and enforcement:** Whether clients `SHOULD` or `MUST` echo
-  advertised tags, when servers check supplied tags versus treat them as
-  advisory, and whether a server may require tags for high-risk operations (for
-  example returning `staleTags: { "tools/list": null }` when omitted).
+- **Participation and enforcement:** Clients `MUST` echo known tags whenever
+  the server supplied them on discovery or list responses used to prepare a
+  request (and mirror them in `Mcp-Known-Tags` on Streamable HTTP); direct
+  requests without prior discovery have no known tag to send. Servers remain
+  free to enforce tags strictly (`-32030`), accept with `staleTags`, or omit
+  tags altogether.
 - **Parameterized context keys:** How should parameterized discovery calls such
   as `groups/get(name)` be keyed inside `knownTags` and `staleTags`, and which
   group references must accompany a call?

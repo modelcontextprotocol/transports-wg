@@ -206,6 +206,8 @@ Update `TaggedCacheableResult` JSDoc to note independent collection vs. per-prim
 +   * Covers all advertised {@link Resource} descriptor fields (excluding `tag`
 +   * itself), not the dynamic payload returned by `resources/read`. Clients MUST
 +   * treat `tag` as opaque and compare tags only for exact string equality.
++   *
++   * @minLength 1
 +   */
 +  tag?: string;
 +
@@ -231,6 +233,8 @@ Update `TaggedCacheableResult` JSDoc to note independent collection vs. per-prim
 +   * Covers all advertised {@link ResourceTemplate} fields (excluding `tag`
 +   * itself). Clients MUST treat `tag` as opaque and compare tags only for
 +   * exact string equality.
++   *
++   * @minLength 1
 +   */
 +  tag?: string;
 +
@@ -251,6 +255,8 @@ Update `TaggedCacheableResult` JSDoc to note independent collection vs. per-prim
 +   * Covers all advertised {@link Prompt} fields, including `arguments` and
 +   * item-level `_meta` (excluding `tag` itself). Clients MUST treat `tag` as
 +   * opaque and compare tags only for exact string equality.
++   *
++   * @minLength 1
 +   */
 +  tag?: string;
 +
@@ -274,6 +280,8 @@ Update `TaggedCacheableResult` JSDoc to note independent collection vs. per-prim
 +   * `outputSchema`, `annotations`, and item-level `_meta` such as `_meta.ui`
 +   * (excluding `tag` itself). Clients MUST treat `tag` as opaque and compare
 +   * tags only for exact string equality.
++   *
++   * @minLength 1
 +   */
 +  tag?: string;
 +
@@ -348,7 +356,7 @@ Insert immediately after `#### Concurrent Refreshes` in `### Definition Tag Fiel
 +#### Separate Wire Fields and Pinning
 +
 +When preparing `tools/call`, `prompts/get`, or `resources/read` from a descriptor that
-+includes `tag`, clients **SHOULD** send `io.modelcontextprotocol/primitiveTag` alongside
++includes `tag`, clients **MUST** send `io.modelcontextprotocol/primitiveTag` alongside
 +`io.modelcontextprotocol/knownTags` in `params._meta` (plus
 +`io.modelcontextprotocol/resourceTemplate` when `resources/read` was prepared by
 +expanding a `ResourceTemplate`).
@@ -475,7 +483,7 @@ Extend `### Calling Tools` with per-primitive tag rules and a **Request** / **Re
  **MUST NOT** replay an already-executed tool call upon receiving `staleTags`.
 
 +When the invoked `Tool` descriptor also includes a per-primitive `tag`, the client
-+**SHOULD** include `io.modelcontextprotocol/primitiveTag` alongside
++**MUST** include `io.modelcontextprotocol/primitiveTag` alongside
 +`io.modelcontextprotocol/knownTags` in `params._meta`, pinned when the call is prepared.
 +If the tool's definition has changed incompatibly, the server **MUST** reject the call
 +before execution with
@@ -569,7 +577,7 @@ Extend `### Calling Tools` with per-primitive tag rules and a **Request** / **Re
 
 ```diff
  When a request is prepared from a tagged `prompts/list` (or `server/discover`) response,
- clients **SHOULD** include pinned `io.modelcontextprotocol/knownTags` in `params._meta`
+ clients **MUST** include pinned `io.modelcontextprotocol/knownTags` in `params._meta`
 -and **MUST NOT** overwrite pinned tags on a prepared request if a background cache
 -refresh completes before transmission. Servers enforcing definition tags **MUST** check
 -`knownTags` before prompt lookup, argument validation, and any side effects, returning
@@ -612,26 +620,20 @@ Extend `### Calling Tools` with per-primitive tag rules and a **Request** / **Re
 ### §3.2 `### Reading Resources`
 
 ```diff
- When a read request is prepared from discovered definitions, clients **MAY** include
- pinned `io.modelcontextprotocol/knownTags` in `params._meta` (for example,
--`resources/list`, `resources/templates/list`, or `server/discover`) and **MUST NOT**
--overwrite pinned tags on a prepared request after a background refresh. Servers
--enforcing definition tags **MUST** check `knownTags` before resource lookup and any side
--effects, returning
--[`DefinitionTagMismatchError`](/specification/draft/schema#definitiontagmismatcherror)
--(`-32030`) when the referenced definitions cannot be honored, or including
--`io.modelcontextprotocol/staleTags` in `result._meta` when accepting a compatible read.
--Servers **MUST NOT** include `tag` on `ReadResourceResult`, which returns resource
--contents rather than a definition collection.
-+`resources/list`, `resources/templates/list`, or `server/discover`) and, when the
-+matched `Resource` or `ResourceTemplate` descriptor includes `tag`,
-+`io.modelcontextprotocol/primitiveTag`. When `params.uri` was constructed by expanding a
-+`ResourceTemplate`, clients sending `primitiveTag` **SHOULD** also include
-+`io.modelcontextprotocol/resourceTemplate` set to that template's `uriTemplate` so the
-+server can disambiguate overlapping templates; if `resourceTemplate` is omitted and the
-+URI matches multiple templates, the server **MUST** evaluate `primitiveTag` against the
-+template selected by its own routing rules. Clients **MUST NOT** overwrite pinned tags
-+on a prepared request after a background refresh.
+ When a read request is prepared from tagged `resources/list`,
+ `resources/templates/list`, or `server/discover` responses, clients **MUST** include
+ pinned `io.modelcontextprotocol/knownTags` in `params._meta` and, when the matched
+ `Resource` or `ResourceTemplate` descriptor includes `tag`,
+ `io.modelcontextprotocol/primitiveTag`. When `params.uri` was constructed by expanding a
+ tagged `ResourceTemplate`, clients **MUST** also include
+ `io.modelcontextprotocol/resourceTemplate` set to that template's `uriTemplate`. When
+ `resourceTemplate` is present, the server **MUST** verify that `params.uri` matches that
+ template and is dispatched under it (treating removal, non-match, or dispatch via a
+ different template as a `stalePrimitive.uriTemplate` mismatch); when `resourceTemplate`
+ is omitted, the server **MUST** match an exact listed `Resource.uri` before falling back
+ to template routing. Direct `resources/read` calls for URIs not obtained from tagged
+ discovery have no known tags to send. Clients **MUST NOT** overwrite pinned tags on a
+ prepared request after a background refresh.
 +
 +Servers enforcing definition tags **MUST** check `knownTags` and `primitiveTag` before
 +resource lookup and any side effects, returning

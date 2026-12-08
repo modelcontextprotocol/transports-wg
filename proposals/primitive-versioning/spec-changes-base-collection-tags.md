@@ -16,11 +16,11 @@ Exact edits to `modelcontextprotocol/modelcontextprotocol` (`draft`, verified ag
 | `docs/specification/draft/basic/index.mdx` | Add `-32030` (`DefinitionTagMismatch`) to **Error Codes**; add `io.modelcontextprotocol/knownTags` and `io.modelcontextprotocol/staleTags` to **`_meta` Reserved Keys**, **Per-request protocol fields**, and conditional **Per-response protocol fields** prose; add ignore-unknown/malformed rule and protocol-version backward-compatibility guard. |
 | `docs/specification/draft/server/tools.mdx` | Specify `tools/list` tag coverage (including item-level `_meta` such as `_meta.ui`, excluding envelope fields), prepared-call tag pinning, pre-execution tag check, result `_meta.staleTags` (no replay on accepted calls), and `-32030` as a Protocol Error (MUST NOT use `isError: true`). |
 | `docs/specification/draft/server/prompts.mdx` | Specify `prompts/list` tag coverage, prepared-call tag pinning, pre-execution check, result `_meta.staleTags`, and `-32030` in **Error Handling**. |
-| `docs/specification/draft/server/resources.mdx` | Specify `resources/list` and `resources/templates/list` tag coverage; specify that `resources/read` MAY carry pinned `knownTags` and MUST omit `tag` from `ReadResourceResult`; add `-32030` in **Error Handling**. |
+| `docs/specification/draft/server/resources.mdx` | Specify `resources/list` and `resources/templates/list` tag coverage; specify that `resources/read` MUST carry pinned `knownTags` when prepared from tagged discovery/list results (not required for direct URIs without known tags) and MUST omit `tag` from `ReadResourceResult`; add `-32030` in **Error Handling**. |
 | `docs/specification/draft/server/discover.mdx` | Specify `DiscoverResult.tag` coverage (`supportedVersions`, `capabilities`, `instructions`), accepting `knownTags` on `server/discover` for startup/reconnect staleness checks via `result._meta.staleTags`, and prohibiting `-32030` rejection of `server/discover` itself. |
 | `docs/specification/draft/basic/patterns/mrtr.mdx` | Require MRTR retries carrying `inputResponses`/`requestState` to echo the original prepared `knownTags`; recommend binding honored definition state in integrity-protected `requestState`; handle `staleTags` on `InputRequiredResult` and `-32030` on retry. |
 | `docs/specification/draft/basic/patterns/subscriptions.mdx` | Allow `io.modelcontextprotocol/knownTags` in `subscriptions/listen` `params._meta` so stateless replicas can immediately emit `notifications/*/list_changed` after acknowledgment when tags differ. |
-| `docs/specification/draft/basic/transports/streamable-http.mdx` | Specify HTTP status mapping for `-32030` (`200 OK` or `409 Conflict`, never `400 Bad Request`) and validation ordering: standard headers -> `knownTags` (`-32030`) -> tool-derived `x-mcp-header` (`-32020`) & argument validation. |
+| `docs/specification/draft/basic/transports/streamable-http.mdx` | Add `Mcp-Known-Tags` standard request header mirroring `params._meta["io.modelcontextprotocol/knownTags"]` (using existing Base64 sentinel encoding for unsafe characters and `-32020 HeaderMismatch` validation); specify HTTP status mapping for `-32030` (`200 OK` or `409 Conflict`, never `400 Bad Request`) and validation ordering: standard headers (including `Mcp-Known-Tags`) -> `knownTags` freshness (`-32030`) -> tool-derived `x-mcp-header` (`-32020`) & argument validation. |
 | `docs/specification/draft/changelog.mdx` | Add entry under `## Minor changes` upon acceptance. |
 | *(Generated / examples)* | Run `npm run prep` to regenerate `schema/draft/schema.json` and `docs/specification/draft/schema.mdx`; add `schema/draft/examples/DefinitionTagMismatchError/definition-tag-mismatch.json`. |
 
@@ -241,6 +241,8 @@ Splitting out an `@internal` subtype `TaggedCacheableResult extends CacheableRes
 +   *   page of a consistent traversal.
 +   * - `ReadResourceResult` (`resources/read`) MUST NOT include `tag` (it
 +   *   extends {@link CacheableResult} rather than this interface).
++   *
++   * @minLength 1
 +   */
 +  tag?: string;
 +}
@@ -298,7 +300,7 @@ Add `tag` as the optional third field on collection/discovery results:
 
  - The <b>Time-to-live (TTL) Field</b>, `ttlMs`, is an integer value in milliseconds specifying how long the client MAY consider the result fresh.
  - The <b>Cache Scope Field</b>, `cacheScope`, indicates the intended scope of the cached response, either `"public"` or `"private"`.
-+- The <b>Definition Tag Field</b>, `tag`, is an optional opaque string on discovery and list results identifying the advertised definition state of the collection.
++- The <b>Definition Tag Field</b>, `tag`, is an optional non-empty opaque string on discovery and list results identifying the advertised definition state of the collection.
 ```
 
 ### §3.2.1 `#### Choosing a Cache Scope` & new §3.3 `### Definition Tag Field` (lines 103–110)
@@ -556,7 +558,7 @@ Update the **Reserved keys** and **Per-request protocol fields** tables, add the
  ```
 
 +When a client discovered tools from a tagged `tools/list` (or `server/discover`)
-+response, it **SHOULD** include `io.modelcontextprotocol/knownTags` in `params._meta`
++response, it **MUST** include `io.modelcontextprotocol/knownTags` in `params._meta`
 +(for example, `{ "tools/list": "<tag>", "server/discover": "<tag>" }`). Clients **MUST**
 +capture and pin `knownTags` when the call is prepared — including across user-approval
 +or confirmation prompts — and **MUST NOT** overwrite a prepared request's pinned tags if
@@ -610,7 +612,7 @@ Update the **Reserved keys** and **Per-request protocol fields** tables, add the
  Servers **MAY** also respond to `prompts/get` with an [`InputRequiredResult`](/specification/draft/basic/patterns/mrtr#inputrequiredresult) to indicate that additional input is needed before the prompt can be resolved. This follows the [multi round-trip requests](/specification/draft/basic/patterns/mrtr#multi-round-trip-requests) mechanism. When retrying the request, clients include `inputResponses` and, if provided by the server, `requestState` in the request parameters.
 
 +When a request is prepared from a tagged `prompts/list` (or `server/discover`) response,
-+clients **SHOULD** include pinned `io.modelcontextprotocol/knownTags` in `params._meta`
++clients **MUST** include pinned `io.modelcontextprotocol/knownTags` in `params._meta`
 +and **MUST NOT** overwrite pinned tags on a prepared request if a background cache
 +refresh completes before transmission. Servers enforcing definition tags **MUST** check
 +`knownTags` before prompt lookup, argument validation, and any side effects, returning
@@ -656,10 +658,12 @@ Update the **Reserved keys** and **Per-request protocol fields** tables, add the
 ```diff
  Servers **MAY** also respond to `resources/read` with an [`InputRequiredResult`](/specification/draft/basic/patterns/mrtr#inputrequiredresult) to indicate that additional input is needed before the resource can be read. This follows the [multi round-trip requests](/specification/draft/basic/patterns/mrtr#multi-round-trip-requests) mechanism. When retrying the request, clients include `inputResponses` and, if provided by the server, `requestState` in the request parameters.
 
-+When a read request is prepared from discovered definitions, clients **MAY** include
-+pinned `io.modelcontextprotocol/knownTags` in `params._meta` (for example,
-+`resources/list`, `resources/templates/list`, or `server/discover`) and **MUST NOT**
-+overwrite pinned tags on a prepared request after a background refresh. Servers
++When a read request is prepared from tagged `resources/list`,
++`resources/templates/list`, or `server/discover` responses, clients **MUST** include
++pinned `io.modelcontextprotocol/knownTags` in `params._meta` and **MUST NOT**
++overwrite pinned tags on a prepared request after a background refresh. When a client
++reads a resource URI directly without having discovered it from a tagged list response,
++it has no known collection tag to send for that list. Servers
 +enforcing definition tags **MUST** check `knownTags` before resource lookup and any side
 +effects, returning
 +[`DefinitionTagMismatchError`](/specification/draft/schema#definitiontagmismatcherror)
@@ -815,6 +819,28 @@ Keep `-32020` (`HeaderMismatch`) alone in the `400 Bad Request` header-validatio
 
  </Note>
 
++#### `Mcp-Known-Tags` Request Header
++
++When a Streamable HTTP request includes `params._meta["io.modelcontextprotocol/knownTags"]`
++with one or more entries, the client **MUST** mirror that map in the `Mcp-Known-Tags`
++HTTP request header so L7 load balancers and gateways can route requests to a matching
++replica without parsing the JSON-RPC body. When `knownTags` is absent or empty, the
++client **MUST NOT** send `Mcp-Known-Tags`.
++
++The header value is a comma-separated list of `<method>=<encoded-tag>` pairs (for
++example, `Mcp-Known-Tags: tools/list=L1, server/discover=D1`). Each `<encoded-tag>` uses
++plain ASCII when it consists solely of visible ASCII characters (`0x21`–`0x7E`) excluding
++`"`, `,`, `=`, and `\` and does not start with `=?base64?` and end with `?=`; otherwise
++it **MUST** be encoded using the [Value Encoding](#value-encoding) Base64 sentinel format
++(`=?base64?{Base64EncodedValue}?=`). Parsers split each comma-delimited member on its
++first `=` (`0x3D`) so `=` characters inside `=?base64?...?=` sentinels and Base64
++padding remain part of `<encoded-tag>`. Extension method keys participating in
++`Mcp-Known-Tags` **MUST** use visible ASCII excluding `"`, `,`, `=`, and `\`. Duplicate method
++keys, empty keys, or empty tag values in `Mcp-Known-Tags` are invalid. Servers **MUST** validate that the decoded `Mcp-Known-Tags` header matches
++`params._meta["io.modelcontextprotocol/knownTags"]` (including rejecting requests where
++only one of the header or body field is present) and return HTTP `400 Bad Request` with
++`-32020` (`HeaderMismatch`) on mismatch.
++
 +#### Interaction with Definition Tags
 +
 +When a server enforces both HTTP header validation and
@@ -823,9 +849,9 @@ Keep `-32020` (`HeaderMismatch`) alone in the `400 Bad Request` header-validatio
 +`x-mcp-header` annotation surfaces as a definition mismatch rather than a header
 +mismatch:
 +
-+1. **Standard transport headers** (`MCP-Protocol-Version`, `Mcp-Method`, `Mcp-Name`),
-+   returning HTTP `400 Bad Request` with `-32020` (`HeaderMismatch`) or `-32022`
-+   (`UnsupportedProtocolVersion`) on failure.
++1. **Standard transport headers** (`MCP-Protocol-Version`, `Mcp-Method`, `Mcp-Name`, and
++   `Mcp-Known-Tags` when present), returning HTTP `400 Bad Request` with `-32020`
++   (`HeaderMismatch`) or `-32022` (`UnsupportedProtocolVersion`) on failure.
 +1. **Definition tags** (`params._meta["io.modelcontextprotocol/knownTags"]`), returning
 +   HTTP `200 OK` or `409 Conflict` with a JSON-RPC
 +   [`DefinitionTagMismatchError`](/specification/draft/schema#definitiontagmismatcherror)
