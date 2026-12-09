@@ -3,7 +3,10 @@
 - **Status**: Draft
 - **Type**: Standards Track
 - **Created**: 2026-12-07
-- **Author(s)**: Kurtis Van Gent (@kurtisvg), Marcelo Trylesinski (@Kludex)
+- **Author(s)**: Kurtis Van Gent (@kurtisvg), Marcelo Trylesinski (@Kludex), Mark Roth
+  (@markdroth), Shaun Smith (@evalstate), Kryspin Ziemski (@kziemski), Stephen Halter
+  (@halter73), Luca Chang (@LucaButBoring), Debanshu Das (@debanshd), Juexin Wang
+  (@wangauone)
 - **Sponsor**: Transport Working Group
 - **PR**: https://github.com/modelcontextprotocol/transports-wg/pull/79
 - **Related**:
