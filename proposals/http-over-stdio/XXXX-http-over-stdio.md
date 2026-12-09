@@ -1,11 +1,11 @@
-# SEP-XXXX: HTTP/2 Binding for the STDIO Transport
+# SEP-XXXX: HTTP/2 over STDIO
 
 - **Status**: Draft
 - **Type**: Standards Track
 - **Created**: 2026-12-07
-- **Author(s)**: TBD
-- **Sponsor**: TBD, on behalf of the Transport Working Group
-- **PR**: TBD
+- **Author(s)**: Kurtis Van Gent (@kurtisvg), Marcelo Trylesinski (@Kludex)
+- **Sponsor**: Transport Working Group
+- **PR**: https://github.com/modelcontextprotocol/transports-wg/pull/79
 - **Related**:
   - [HTTP over STDIO problem statement](problem-statement.md)
   - [Compare HTTP over STDIO communication channels](communication-channel-decision.md)
