@@ -1,58 +1,50 @@
-# Delta: `XXXX-collection-definition-tags.md` → `XXXX-primitive-definition-tags.md`
+# Comparison: `XXXX-collection-definition-tags.md` vs. `XXXX-primitive-definition-tags.md`
 
-For readers who have already reviewed [`XXXX-collection-definition-tags.md`](XXXX-collection-definition-tags.md) (Proposal 1: collection-only), this note summarizes **only** what changes in [`XXXX-primitive-definition-tags.md`](XXXX-primitive-definition-tags.md) (Proposal 2: standalone collection + per-primitive).
+[`XXXX-collection-definition-tags.md`](XXXX-collection-definition-tags.md) (**Proposal 1: Collection Definition Tags**) and [`XXXX-primitive-definition-tags.md`](XXXX-primitive-definition-tags.md) (**Proposal 2: Primitive Definition Tags**) are **peer alternatives** for detecting definition drift between MCP discovery and invocation—neither builds on top of the other.
 
-Everything in Proposal 1 — `TaggedCacheableResult` across all 5 discovery/list endpoints, `ReadResourceResult` exclusion, `knownTags` / `staleTags`, `-32030`, `Mcp-Known-Tags`, pagination rules, MRTR pinning, `subscriptions/listen` catch-up, and 3-stage HTTP validation ordering — is carried forward verbatim.
+Both proposals share the same core safety model:
 
----
+- Opaque, 1–256 character ASCII token `tag` values (`^[A-Za-z0-9._~:+/=-]{1,256}$`), top-level on the tagged type, orthogonal to `ttlMs` ([SEP-2549](https://github.com/modelcontextprotocol/modelcontextprotocol/pull/2549)) and `cacheScope: "private"`.
+- Preparation-time tag pinning preserved across human-in-the-loop approval pauses, background cache refreshes, and [SEP-2322](https://github.com/modelcontextprotocol/modelcontextprotocol/pull/2322) MRTR retries (`requestState`); SDKs never auto-stamp tags from a mutable live cache at send time.
+- Pre-execution server evaluation (after authn/authz, against the caller-visible catalog, before returning lookup/validation errors and before side effects): compatible calls execute once with an advisory staleness hint in `result._meta` (no replay, stripped before caching any `CacheableResult`), while incompatible calls fail with JSON-RPC `-32030` (`DefinitionTagMismatchError`).
+- Tag acquisition invariant: staleness hints and `-32030` error payloads echo only the client's outdated tag (or `null` when omitted), never the server's current tag.
+- Identical Streamable HTTP validation ordering ([SEP-2243](https://github.com/modelcontextprotocol/modelcontextprotocol/pull/2243)), gated on `MCP-Protocol-Version >= <SEP-version>`: (1) transport headers (`404`/`-32601` or `400`/`-32020`), (2) definition tag evaluation (`409 Conflict` with `application/json` `-32030`, parsed as JSON-RPC error by clients), (3) `Mcp-Param-*` (`400`/`-32020`) + method execution.
 
-## 1. Schema Additions & Changes (`schema/draft/schema.ts`)
-
-| Type / Field | Change in Proposal 2 |
-| --- | --- |
-| `Tool`, `Prompt`, `Resource`, `ResourceTemplate` | Add optional `tag?: string` (`@minLength 1`). Explicitly **not** added to `BaseMetadata`, `PromptArgument`, or `ResourceContents`. |
-| `StalePrimitive` *(new)* | `{ name?: string; uri?: string; uriTemplate?: string; tag: string \| null }` — exactly one target identifier (`name`, `uri`, or `uriTemplate`) plus the client's outdated `primitiveTag` (or `null` if omitted). Never holds the server's current tag. |
-| `RequestMetaObject` | Add `"io.modelcontextprotocol/primitiveTag"?: string` (`@minLength 1`) and `"io.modelcontextprotocol/resourceTemplate"?: string` (`@format uri-template`, `@minLength 1`). |
-| `ResultMetaObject` | Add `"io.modelcontextprotocol/stalePrimitive"?: StalePrimitive`. |
-| `TagMismatchErrorData` | `staleTags` changes from required (`staleTags: StaleTags`) to optional (`staleTags?: StaleTags`), and `stalePrimitive?: StalePrimitive` is added. At least one of the two **MUST** be present. |
+They differ in **where `tag` lives**—on collection/discovery envelopes versus solely on leaf descriptors—and how catalog-wide changes are represented.
 
 ---
 
-## 2. Normative Rule Changes
+## 1. Side-by-Side Comparison
 
-### Collection vs. Per-Primitive Change Rates
-- **Proposal 1:** Any change to any covered field of any entry in a list **MUST** change the collection `tag`.
-- **Proposal 2:** That rule still holds when descriptor `tag`s are omitted (or for untagged entries). When descriptor `tag`s are published alongside a collection `tag`, the two layers can change independently:
-  - Membership or traversal-order changes **MUST** change the collection `tag`.
-  - Cross-primitive selection changes (for example, renaming or editing descriptions that affect which tool a model chooses) **SHOULD** change the collection `tag`.
-  - Isolated in-place edits to a single primitive **MUST** change that primitive's `tag` (`P1 → P2`) and **MAY** leave the collection `tag` (`L1`) unchanged — avoiding catalog-wide invalidation for untouched primitives, with the trade-off that a cold-start `server/discover` carrying only `knownTags` will not observe the edit until `ttlMs` expires or that primitive is called.
-
-### Client Request Pinning (`O(1)` per call)
-- Clients **MUST** send `io.modelcontextprotocol/primitiveTag` alongside `io.modelcontextprotocol/knownTags` whenever the invoked `Tool`, `Prompt`, `Resource`, or `ResourceTemplate` carried a `tag`. Only the single invoked primitive's tag is sent — never all cached primitive tags.
-- `knownTags` and `primitiveTag` **MUST** be transmitted as separate `_meta` fields (never combined into a composite string like `L1:T1`).
-- On `resources/read`, when `params.uri` was constructed by expanding a tagged `ResourceTemplate`, the client **MUST** also send `io.modelcontextprotocol/resourceTemplate` set to that template's `uriTemplate` string.
-- All three (`knownTags`, `primitiveTag`, `resourceTemplate`) are pinned together at preparation time, preserved across approval pauses and background refreshes, and echoed verbatim on MRTR retries.
-
-### `resources/read` Template Binding & Precedence
-- When `resourceTemplate` is present, the server **MUST** verify that `params.uri` expands from that template, that the read will be dispatched under that template's definition, and that `primitiveTag` matches it. If the template was removed, no longer matches `params.uri`, or the server would route via a different overlapping template, the server treats it as a `stalePrimitive.uriTemplate` mismatch.
-- When `resourceTemplate` is omitted alongside `primitiveTag`, the server **MUST** match an exact listed `Resource.uri` first, and only otherwise fall back to its template routing rules.
-
-### Selective Staleness, Concurrent Deduplication, and Bounded Retries
-- When an in-place edit keeps `L1` unchanged and changes `P1 → P2`, servers **MUST NOT** include `L1` in `staleTags` — they report only `stalePrimitive`.
-- Concurrent-request deduplication checks both `cached.tag === staleTags[method]` and (when `L1` did not change) `cachedDescriptor.tag === stalePrimitive.tag`.
-- Bounded `-32030` no-progress retry detection likewise checks both `staleTags` and `stalePrimitive` against the refreshed catalog, so a refresh that keeps `L1` unchanged while advancing `P1 → P2` counts as progress, whereas a split rollout returning `(L1, P1)` again stops retrying.
+| Dimension | Proposal 1: Collection Tags (`XXXX-collection-definition-tags.md`) | Proposal 2: Leaf-Only Primitive Tags (`XXXX-primitive-definition-tags.md`) |
+| --- | --- | --- |
+| **Schema placement (`tag?: string`)** | `@internal TaggedCacheableResult` extended by `DiscoverResult`, `ListToolsResult`, `ListPromptsResult`, `ListResourcesResult`, `ListResourceTemplatesResult` (+ opt-in extension lists). Excluded on `ReadResourceResult` and leaf descriptors. | Leaf descriptors only: `Tool`, `Prompt`, `Resource`, `ResourceTemplate` (+ opt-in invokable extension leaf descriptors; `ext-skills` out of scope). Not defined on `*Result` envelopes (`DiscoverResult`, `List*Result`, `ReadResourceResult`), `BaseMetadata`, `PromptArgument`, or `ResourceContents`. |
+| **Request `_meta` (`RequestMetaObject`)** | `"io.modelcontextprotocol/knownTags"?: KnownTags` (`Record<string, string>`), sent on `tools/call`, `prompts/get`, `resources/read`, and optionally `server/discover` and `subscriptions/listen`. | `"io.modelcontextprotocol/primitiveTag"?: string` (`O(1)` single target tag). Sent only on `tools/call`, `prompts/get`, and `resources/read` (never on `server/discover`, `*/list`, `subscriptions/listen`, or `completion/complete`). |
+| **Response `_meta` & `-32030` `error.data`** | `staleTags: Record<string, string \| null>` (`result._meta["io.modelcontextprotocol/staleTags"]` / `error.data.staleTags`). | `StaleHint`: `{ methods: string[]; tag: string \| null }` (`result._meta["io.modelcontextprotocol/stale"]` / `error.data.stale`). `methods` names which list/discovery methods to re-fetch (e.g. `["tools/list", "server/discover"]`); `tag` echoes only the client's outdated `primitiveTag` or `null`. |
+| **HTTP request header** | `Mcp-Known-Tags`: comma-separated `<method>=<tag>` pairs (plain ASCII, no Base64 sentinels). | `Mcp-Primitive-Tag`: singleton plain ASCII header (`header === _meta.primitiveTag`, no Base64 sentinels). |
+| **Blast radius & replica statefulness** | Editing 1 of 5,000 tools or adding an unrelated tool rotates `L1 -> L2`. A stateless replica receiving `L1` on an untouched tool (`search`) cannot prove `search` is unchanged without retaining prior catalog snapshots, per-caller diffs, or a compatibility index. | Pure per-primitive mode (`P1 -> P2`) leaves untouched tools at `S1` with zero churn; any stateless replica verifies `S1 == S1` directly in `O(1)` with zero catalog history. |
+| **Membership, ordering & `instructions` drift** | Native via `tools/list` and `server/discover` collection tags (`L1 -> L2`, `D1 -> D2`). | Optional non-normative **compound tags** (`L1:P1` or `D1:L1:P1`, opaque to clients): replicas split prefix/suffix in `O(1)`, accept `L1 != L2` when `S1 == S1` with `stale: { methods: ["tools/list"], tag: "L1:S1" }`, and reject `P1 != P2` or `D1 != D2` with `-32030` (`methods: ["tools/list", "server/discover"]` on `D1` drift). |
+| **Gateway & proxy prefix wrapping** | Works statelessly for a 1:1 proxy (`G1:<upstream-tag>`), but breaks down for 1:N aggregating gateways: preserving *K* upstream collection tags requires either an `O(K)` packed tag/header or a replicated gateway lookup table. | Stateless `O(1)` prefix composition for both 1:1 proxies and 1:N aggregating gateways across arbitrary hops (`P2:G1:<backend-tag>`): each hop peels its prefix, forwards `<backend-tag>` to the single target backend, and re-wraps `stale.tag` on responses/errors (no tool-name rewriting needed because `stale.methods` carries only method names). |
+| **Pagination, `server/discover`, & `subscriptions/listen`** | Identical collection `tag` across cursor pages detects mid-pagination skew on the client; optional `knownTags` on `server/discover` (bypassing shared caches) and `subscriptions/listen` provides 1-RTT startup validation and reconnect `list_changed` catch-up; empty collections can carry `tag`. | No envelope `tag` on pages, empty lists, `server/discover`, or `subscriptions/listen`. Per-item `primitiveTag` guards invocations at call time (and clients restart paginated walks if the same primitive appears with two different tags); startup/reconnect relies on 0-RTT optimistic calls with `primitiveTag`, `ttlMs`, and `notifications/*/list_changed`. |
+| **Conformance suite (`sep-XXXX.yaml`)** | 10 checks covering `TaggedCacheableResult`, `knownTags`/`staleTags`, `Mcp-Known-Tags`, cross-page collection `tag` equality, and `discover-and-subscribe-catchup`. | 9 checks covering leaf descriptor `tag`, `primitiveTag` pinning, `resources/read` modes, `isolated-primitive-edit`, pre-execution `409`/`-32030`, `stale` dedup & cache stripping, MRTR pinning, singleton `Mcp-Primitive-Tag`, and protocol-version guards. |
 
 ---
 
-## 3. Streamable HTTP Additions
+## 2. Granularity Without Losing Collection Semantics: Non-Normative Compound Tags
 
-- **New header `Mcp-Primitive-Tag`:** Singleton request header mirroring `params._meta["io.modelcontextprotocol/primitiveTag"]` whenever present (omitted when absent; multiple header lines or empty values are malformed). Uses the same Streamable HTTP Value Encoding (`VCHAR [ *( SP / HTAB / VCHAR ) VCHAR ]` or `=?base64?...?=`) as `Mcp-Name` and `Mcp-Param-{Name}`.
-- **`resourceTemplate` is not mirrored as an HTTP header:** It stays in `params._meta["io.modelcontextprotocol/resourceTemplate"]` only.
-- **Stage 1 validation:** Servers validate `Mcp-Primitive-Tag` against `params._meta["io.modelcontextprotocol/primitiveTag"]` alongside `Mcp-Known-Tags` in stage 1 (`400 Bad Request` / `-32020 HeaderMismatch`). Stages 2 (`-32030`) and 3 (`Mcp-Param-*` + method processing) are unchanged.
+Proposal 2 keeps the wire protocol minimal—one `tag` property on leaf descriptors, one `primitiveTag` string per call, one `StaleHint { methods, tag }` object, and one singleton `Mcp-Primitive-Tag` header—while letting servers choose their exact granularity policy through how they mint `tag`:
+
+1. **Pure per-primitive mode (`P1`):** Servers hash only the individual descriptor (excluding volatile/cosmetic fields `Resource.size`, `annotations.lastModified`, and `icons`). Isolated updates change only the edited primitive (`P1 -> P2`); callers of the other 4,999 primitives keep `S1`, incur zero background list refreshes, and validate statelessly across rolling deploys and multi-backend gateways.
+2. **Compound prefix-suffix mode (`L1:P1` or `D1:L1:P1`):** Servers prepend a catalog-membership/selection prefix (`L1`) and/or a `server/discover` `instructions` prefix (`D1`) to the per-primitive digest (`P1`). Clients still treat every tag as an opaque string (`===` only), while stateless server replicas split incoming `primitiveTag` values on arrival:
+   - **Unrelated catalog edit (`L1:S1 -> L2:S1`):** Adding or removing another tool rotates `L1 -> L2`. A call to untouched `search` carrying `L1:S1` splits into `L1 != L2` and `S1 == S1`: the replica executes `search` once without needing `L1`'s historical snapshot and returns `stale: { methods: ["tools/list"], tag: "L1:S1" }` so the client refreshes `tools/list` in the background without replaying.
+   - **In-place target edit (`L1:P1 -> L1:P2`):** Computing `L1` over ordered primitive identifiers and selection metadata lets an in-place schema or `_meta.ui` edit advance `P1 -> P2` while leaving `L1:S1` callers untouched; calls carrying `L1:P1` fail `P1 != P2` and halt pre-execution with `-32030` (or execute with `stale` if backward-compatible).
+   - **Cross-tool or `server/discover` `instructions` edit (`D1:L1:P1 -> D2:L1:P1`):** Rotating `D1 -> D2` rejects calls prepared under `D1` before execution (`-32030`) with `stale: { methods: ["tools/list", "server/discover"], tag: "D1:L1:P1" }`, ensuring the client refreshes `DiscoverResult` before replanning.
+   - **Stateless 1:N gateway prefix wrapping (`G1:<backend-tag>`):** An aggregating gateway prepends its own prefix per hop on `*/list`, strips and evaluates `G1:` on invocation, forwards `<backend-tag>` unmodified to the executing backend in `O(1)` with zero mapping state, and re-attaches `G1:` in `stale.tag` on forwarded responses or `-32030` errors so the tag acquisition invariant holds.
+   - **Concurrent refresh deduplication works unchanged:** Because clients deduplicate on exact opaque equality (`cachedDescriptor.tag === stale.tag`), as soon as one concurrent response triggers a `tools/list` refresh updating `L1:S1 -> L2:S1` (or `L1:P1 -> L1:P2`), remaining in-flight responses echoing `L1:S1` (or `L1:P1`) are ignored automatically.
 
 ---
 
-## 4. Reference Implementation & Conformance Additions
+## 3. Architectural Trade-Off Summary
 
-- **Prototype:** Adds `huggingface/hf-mcp-server` [PR #307](https://github.com/huggingface/hf-mcp-server/pull/307) (per-tool `primitiveTag` and `accept-stale` execution when `primitiveTag` matches even if `L1` drifted), noting two small remaining prototype deltas (decoupling `tools/list` tag from in-place edits and `stalePrimitive` concurrent dedup).
-- **Conformance (`sep-XXXX.yaml`):** Extends the 10 collection checks with per-primitive coverage (`Tool`/`Prompt`/`Resource`/`ResourceTemplate` vs. excluded types), `Mcp-Primitive-Tag` header validation, `independent-in-place-primitive-edit`, and `server-resource-overlap-precedence`.
+- **Choose Proposal 2 (`XXXX-primitive-definition-tags.md`)** when stateless per-primitive verification across rolling deploys, large or caller-filtered catalogs, stateless 1:N multi-backend gateways, and a smaller singleton-header wire surface (`Mcp-Primitive-Tag`, `StaleHint { methods, tag }`) outweigh standalone collection probes. Its trade-offs are: (a) compound prefixes rewrite all *N* leaf tags in `*/list` payloads on membership changes (though per-call overhead stays `O(1)`), (b) empty collections, `server/discover`, and `subscriptions/listen` carry no standalone tags (relying on 0-RTT `primitiveTag` calls, `ttlMs`, and `list_changed`), and (c) paginated consistency relies on per-item call-time `primitiveTag` checks (plus duplicate-item restart on the client) rather than client-side cross-page envelope `tag` comparison.
+- **Choose Proposal 1 (`XXXX-collection-definition-tags.md`)** when catalogs are small/monolithic, single-tag discovery payloads (`1` tag per list rather than `N` descriptor tags) and 1-RTT `knownTags` validation on `server/discover` / `subscriptions/listen` are primary goals, and either catalog-wide invalidation on any edit or server-side catalog history for `accept-stale` compatibility checks is acceptable.

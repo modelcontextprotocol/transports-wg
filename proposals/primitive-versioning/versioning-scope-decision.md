@@ -1,7 +1,6 @@
 # Decision: Versioning Scope
 
-- **Status:** Draft — proposes collection tags as the base mechanism with
-  optional per-primitive tags as an additive optimization
+- **Status:** Historical Draft (superseded by peer proposals [`XXXX-collection-definition-tags.md`](XXXX-collection-definition-tags.md) and leaf-only [`XXXX-primitive-definition-tags.md`](XXXX-primitive-definition-tags.md); see [`sep-comparison-delta.md`](sep-comparison-delta.md))
 - **Authors:** [Kurtis Van Gent](https://github.com/kurtisvg), [Shaun
   Smith](https://github.com/evalstate), [Sam
   Morrow](https://github.com/SamMorrowDrums)

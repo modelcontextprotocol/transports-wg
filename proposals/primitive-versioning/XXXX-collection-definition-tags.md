@@ -13,7 +13,7 @@
 
 This SEP adds optional collection-level definition tags to MCP discovery and list responses so servers and clients can detect definition drift between discovery and invocation. Responses extending a new internal `TaggedCacheableResult` interface—`server/discover`, `tools/list`, `prompts/list`, `resources/list`, and `resources/templates/list`, plus extension list endpoints that opt in—may carry a non-empty opaque `tag` string identifying the advertised collection state. `ReadResourceResult` (`resources/read`) continues to extend `CacheableResult` without `tag`.
 
-Whenever a client prepares `tools/call`, `prompts/get`, `resources/read`, or a multi-round-trip retry from tagged discovery or list results, it pins those tags at preparation time and sends them in `params._meta["io.modelcontextprotocol/knownTags"]`, mirroring non-empty maps in the `Mcp-Known-Tags` HTTP header on Streamable HTTP. Enforcing servers evaluate `knownTags` before lookup, schema validation, and side effects: compatible calls execute once and may return `result._meta["io.modelcontextprotocol/staleTags"]` to trigger a background refresh without replay, while incompatible calls fail before execution with JSON-RPC error `-32030` (`DefinitionTagMismatchError`). Identical `tag` values across cursor pages guard paginated list assembly, and optional `knownTags` on `server/discover` and `subscriptions/listen` support single-round-trip cache validation and stateless reconnect catch-up.
+Whenever a client prepares `tools/call`, `prompts/get`, `resources/read`, or a multi-round-trip retry from tagged discovery or list results, it pins those tags at preparation time and sends them in `params._meta["io.modelcontextprotocol/knownTags"]`, mirroring non-empty maps in the `Mcp-Known-Tags` HTTP header on Streamable HTTP. Enforcing servers evaluate `knownTags` before returning lookup or validation errors and before side effects: compatible calls execute once and may return `result._meta["io.modelcontextprotocol/staleTags"]` to trigger a background refresh without replay, while incompatible calls fail before execution with JSON-RPC error `-32030` (`DefinitionTagMismatchError`). Identical `tag` values across cursor pages guard paginated list assembly, and optional `knownTags` on `server/discover` and `subscriptions/listen` support single-round-trip cache validation and stateless reconnect catch-up.
 
 [SEP-2243]: https://github.com/modelcontextprotocol/modelcontextprotocol/pull/2243
 [SEP-2322]: https://github.com/modelcontextprotocol/modelcontextprotocol/pull/2322
@@ -28,7 +28,7 @@ Whenever a client prepares `tools/call`, `prompts/get`, `resources/read`, or a m
 MCP servers update tools, prompts, resource templates, and server instructions while clients still hold earlier definitions. Input schema validation catches only structural argument mismatches; it cannot detect changes in semantics, UI requirements, output contracts, or cross-tool conventions:
 
 1. Suppose `combine(a, b)` changes from returning `a + b` to returning `a - b` with the same parameter schema. A client invoking `combine(10, 4)` from a cached definition passes validation and receives `6` instead of `14`.
-2. Suppose `charge(amount)` adds a confirmation dialog in `_meta.ui` or marks `annotations.destructiveHint: true` without changing its input schema. A client holding the prior definition invokes `charge(50)` without rendering the confirmation step, and the server cannot tell from the request that the UI gate was skipped.
+2. Suppose `charge(amount)` changes `_meta.ui.visibility` / `_meta.ui.resourceUri` or marks `annotations.destructiveHint: true` without changing its input schema. A client holding the prior definition invokes `charge(50)` without applying the updated host safety gate, and the server cannot tell from the request that the gate was skipped.
 3. Suppose `get_price(item)` continues returning dollars (`5`) while `charge(amount)` switches from dollars to cents, or a server updates `server/discover` `instructions` changing unit or ordering conventions across tools. Both calls validate individually, yet `charge(5)` bills `$0.05` instead of `$5.00`.
 4. If a tool changes its `outputSchema`, input validation succeeds, side effects run, and the client rejects `structuredContent` only after execution has already occurred. Prompts gaining required arguments and resource templates changing URI structure (for example, `reports://{report_id}` to `reports://{workspace}/{report_id}`) fail the same way when submitted after discovery.
 
@@ -78,21 +78,24 @@ The TypeScript schema (`schema/draft/schema.ts`) adds `TaggedMethod`, `KnownTags
  * definition `tag`. Extension list methods (e.g., `"skills/list"`) are
  * permitted via the open `string & {}` union member.
  */
-export type TaggedMethod =
+/**
+ * Well-known discovery and list methods whose cacheable results can carry a
+ * definition `tag`. Extension list methods (e.g., `"skills/list"`) are also
+ * permitted as keys in `KnownTags` and `StaleTags`.
+ */
+export type WellKnownTaggedMethod =
   | "server/discover"
   | "tools/list"
   | "prompts/list"
   | "resources/list"
-  | "resources/templates/list"
-  | (string & {});
+  | "resources/templates/list";
 
 /**
- * Map of discovery or list method names to the opaque definition `tag` values
- * the client used when preparing a request. Each tag MUST be non-empty.
+ * Map of discovery or list method names (such as `WellKnownTaggedMethod` or
+ * extension list methods) to the opaque definition `tag` values the client
+ * used when preparing a request. Each tag MUST match `^[A-Za-z0-9._~:+/=-]{1,256}$`.
  */
-export type KnownTags = {
-  [method in TaggedMethod]?: string;
-};
+export type KnownTags = Record<string, string>;
 
 /**
  * Map of discovery or list method names whose client-supplied definition tags
@@ -100,9 +103,7 @@ export type KnownTags = {
  * `null` when the client omitted a tag for that method. Servers MUST NOT place
  * their current tag in `StaleTags`.
  */
-export type StaleTags = {
-  [method in TaggedMethod]?: string | null;
-};
+export type StaleTags = Record<string, string | null>;
 
 export interface RequestMetaObject extends MetaObject {
   // ... existing fields ...
@@ -121,10 +122,12 @@ export interface ResultMetaObject extends MetaObject {
  */
 export interface TaggedCacheableResult extends CacheableResult {
   /**
-   * Opaque string identifying the advertised definition state for this
+   * Opaque ASCII token identifying the advertised definition state for this
    * collection or discovery result.
    *
    * @minLength 1
+   * @maxLength 256
+   * @pattern ^[A-Za-z0-9._~:+/=-]{1,256}$
    */
   tag?: string;
 }
@@ -183,12 +186,12 @@ Servers **MAY** include `tag` on `resultType: "complete"` responses for the five
 | `server/discover` | `DiscoverResult` | `supportedVersions`, `capabilities`, `instructions` | `resultType`, `ttlMs`, `cacheScope`, `tag`, result `_meta` |
 | `tools/list` | `ListToolsResult` | Every `Tool` entry: `name`, `title`, `description`, `inputSchema`, `outputSchema`, `annotations`, and item-level `_meta` (including `_meta.ui`) | `resultType`, `ttlMs`, `cacheScope`, `tag`, `nextCursor`, result `_meta` |
 | `prompts/list` | `ListPromptsResult` | Every `Prompt` entry: `name`, `title`, `description`, `arguments`, and item-level `_meta` | `resultType`, `ttlMs`, `cacheScope`, `tag`, `nextCursor`, result `_meta` |
-| `resources/list` | `ListResourcesResult` | Every `Resource` entry: `uri`, `name`, `title`, `description`, `mimeType`, `size`, `annotations`, and item-level `_meta` (including `_meta.ui`) | `resultType`, `ttlMs`, `cacheScope`, `tag`, `nextCursor`, result `_meta` |
-| `resources/templates/list` | `ListResourceTemplatesResult` | Every `ResourceTemplate` entry: `uriTemplate`, `name`, `title`, `description`, `mimeType`, `annotations`, and item-level `_meta` | `resultType`, `ttlMs`, `cacheScope`, `tag`, `nextCursor`, result `_meta` |
+| `resources/list` | `ListResourcesResult` | Every `Resource` entry: `uri`, `name`, `title`, `description`, `mimeType`, `annotations` (excluding `lastModified`), and item-level `_meta` (including `_meta.ui`) | `resultType`, `ttlMs`, `cacheScope`, `tag`, `nextCursor`, result `_meta`, `size`, `annotations.lastModified`, `icons` |
+| `resources/templates/list` | `ListResourceTemplatesResult` | Every `ResourceTemplate` entry: `uriTemplate`, `name`, `title`, `description`, `mimeType`, `annotations` (excluding `lastModified`), and item-level `_meta` | `resultType`, `ttlMs`, `cacheScope`, `tag`, `nextCursor`, result `_meta`, `annotations.lastModified`, `icons` |
 
-Clients **MUST** treat `tag` as an opaque string and compare tags solely for exact code-point equality; clients **MUST NOT** parse, sort, or infer version chronology from tag values.
+When present, `tag` **MUST** match `^[A-Za-z0-9._~:+/=-]{1,256}$` (1–256 ASCII characters). Clients **MUST** treat `tag` as an opaque string and compare tags solely for exact byte/ASCII equality; clients **MUST NOT** parse, sort, or infer version chronology from tag values.
 
-For a given service, method, and effective request context (including authorization, negotiated client capabilities, and request-context selectors), servers **SHOULD** compute `tag` deterministically—such as a cryptographic digest over canonicalized definitions or a shared catalog revision ID—so every replica serving identical definitions produces the same `tag` regardless of transport framing or HTTP content compression. Any change to collection membership, pagination traversal order, or covered entry fields **MUST** produce a different `tag`. Whenever caller identity, scopes, or permissions alter which definitions are visible, servers **MUST** set `cacheScope: "private"` even if individual definitions contain no personally identifiable information.
+For a given service, method, and effective request context (including authorization and request-context selectors), servers **SHOULD** compute `tag` deterministically—such as a cryptographic digest over canonicalized definitions or a shared catalog revision ID—so every replica serving identical definitions produces the same `tag` regardless of transport framing or HTTP content compression. Servers computing cryptographic digests over collections **SHOULD** use deterministic canonical JSON serialization (such as [RFC 8785 JCS](https://www.rfc-editor.org/rfc/rfc8785.html)) and normalize omitted versus empty `_meta` objects so minor SDK serialization differences do not rotate tags mid-deploy. Any change to collection membership, pagination traversal order, or covered entry fields **MUST** produce a different `tag`. Whenever caller identity, scopes, or permissions alter which definitions are visible, servers **MUST** set `cacheScope: "private"` even if individual definitions contain no personally identifiable information. Because `io.modelcontextprotocol/clientCapabilities` is carried per request rather than negotiated per session, clients **SHOULD** send consistent `clientCapabilities` between discovery (`*/list`) and invocation requests (and servers SHOULD avoid varying `tag` on request-only capabilities where possible) to avoid spurious tag mismatches; broader cross-request capability consistency is left to a future SEP.
 
 Definition tags are orthogonal to TTL expiration: `tag` **MUST NOT** extend `ttlMs`. Observing an unchanged `tag` does not reset `t_received` unless the client completes a fresh fetch of the collection.
 
@@ -200,11 +203,11 @@ Whenever a server supplies a `tag` on a discovery or list response that a client
 | --- | --- | --- |
 | `tools/call` | **MUST** when prepared from tagged discovery/list results | `"tools/list"` (when prepared from tagged `tools/list`) and `"server/discover"` (when held). |
 | `prompts/get` | **MUST** when prepared from tagged discovery/list results | `"prompts/list"` (when prepared from tagged `prompts/list`) and `"server/discover"` (when held). |
-| `resources/read` | **MUST** when prepared from tagged discovery/list results | `"resources/list"` and/or `"resources/templates/list"` for whichever tagged collection(s) supplied the descriptor or URI template used to prepare the read, plus `"server/discover"` when held. Direct `resources/read` calls for URIs obtained outside a tagged list (for example, from user input or tool output) have no known tag for those list methods and omit them. |
+| `resources/read` | **MUST** when prepared from tagged discovery/list results | `"resources/list"` and/or `"resources/templates/list"` for whichever tagged collection(s) supplied the descriptor or URI template used to prepare the read, plus `"server/discover"` when held. Direct `resources/read` calls for URIs obtained outside a tagged list (for example, from user input, tool output, or `resource_link`) have no known tag for those list methods and omit them; accordingly, servers **MUST NOT** reject `resources/read` solely for omitting `resources/list` or `resources/templates/list` from `knownTags`. |
 | `server/discover` | **MAY** when holding persisted cached tags | Any cached `TaggedMethod` keys. Server **MAY** report mismatched collections in `result._meta["io.modelcontextprotocol/staleTags"]` for single-round-trip startup validation and **MUST NOT** reject `server/discover` with `-32030`. |
 | `subscriptions/listen` | **MAY** on stream open or reconnect | Cached list tags for subscribed domains. When a supplied tag differs from the server's current tag for a subscribed notification type, the server (including a stateless replica after a rolling-deploy drain) **SHOULD** emit the corresponding `notifications/*/list_changed` immediately after `notifications/subscriptions/acknowledged` (`notifications/resources/list_changed` covers both `resources/list` and `resources/templates/list`; `server/discover` has no `list_changed` notification). |
 
-Clients **MUST** pin `knownTags` to the prepared call when arguments are constructed—preserving those exact values across human-in-the-loop approval prompts, queuing delays, and retries—and **MUST NOT** overwrite a prepared request's pinned tags if a background refresh updates the client's cache before the request is sent. Clients holding no known tags **SHOULD** omit `io.modelcontextprotocol/knownTags` rather than sending an empty `{}` object.
+Clients **MUST** pin `knownTags` at **preparation time**—the point when the caller, model context, or user inspects the definitions to construct the call—preserving those exact values across human-in-the-loop approval prompts, queuing delays, and retries, and **MUST NOT** overwrite a prepared request's pinned tags if a background refresh updates the cache before transmission. Client SDKs **MUST NOT** auto-stamp `knownTags` from a mutable live cache at send time when provenance is unknown; if provenance cannot be established, omit `knownTags` rather than stamping potentially newer tags. Clients holding no known tags **SHOULD** omit `io.modelcontextprotocol/knownTags` rather than sending an empty `{}` object.
 
 ### Pre-Execution Evaluation, Staleness Hints, and Error Semantics
 
@@ -314,14 +317,16 @@ Incompatible call rejected before execution (`publish_report` now requires `dest
 
 Receiving `result._meta["io.modelcontextprotocol/staleTags"]` or `-32030` (`DefinitionTagMismatchError`) immediately invalidates the client's cached collection for each method present in `staleTags`, even if `ttlMs` has not elapsed.
 
+Because `io.modelcontextprotocol/staleTags` is a per-request response signal, client and shared caches **MUST** strip `result._meta["io.modelcontextprotocol/staleTags"]` before storing any `CacheableResult` (such as `ReadResourceResult` or `DiscoverResult`), and the absence of `staleTags` **MUST NOT** be treated as confirmation that cached definitions are fresh or used to extend `ttlMs`. Requests to `server/discover` carrying `io.modelcontextprotocol/knownTags` **MUST** bypass shared caches (or vary cache lookup on `knownTags`) so a cached `DiscoverResult` without `staleTags` cannot falsely validate stale catalogs.
+
 When multiple requests prepared from the same cached catalog are in flight concurrently, clients **SHOULD** deduplicate refreshes using the values echoed in `staleTags`:
 
 1. If `staleTags[method]` is a non-`null` string `T`, invalidate and re-fetch `method` only if the local cache entry for `method` still holds `tag === T`. If an earlier refresh has already replaced `T`, ignore the superseded hint.
 2. If `staleTags[method]` is `null`, re-fetch `method` only if no refresh of `method` has completed since the originating request was prepared.
 
-Because opaque tags have no ordering and responses from replicas in a rolling deploy can arrive out of order, clients **SHOULD** serialize or single-flight refreshes per cache key so a delayed response from an earlier refresh cannot overwrite a completed later refresh.
+Because opaque tags have no ordering and responses from replicas in a rolling deploy can arrive out of order, clients **SHOULD** serialize or single-flight refreshes per cache key so a delayed response from an earlier refresh cannot overwrite a completed later refresh. Clients **SHOULD** also apply a minimum refresh interval or backoff (with jitter) when reacting to advisory `io.modelcontextprotocol/staleTags` hints on successful responses, so alternating `v1`/`v2` replicas during a rolling deployment do not trigger unbounded full-list re-fetches.
 
-Clients **MUST** bound automatic `-32030` refresh-and-reprepare loops per operation: if refreshing a stale collection returns the exact `tag` just reported in `staleTags` (or still omits `tag` when `staleTags` reported `null`), or after a bounded attempt limit (for example, at most two retries), the client **MUST** stop retrying automatically and surface the mismatch rather than looping against a split rollout.
+Rebuilding a call after `-32030` **MUST** re-evaluate arguments and safety gates against the refreshed definitions (for example, re-presenting updated definitions to the model or user) rather than blindly restamping the new tags onto previously prepared arguments. In LLM-driven hosts, on `-32030` (including when the target primitive was removed or split into new tools), hosts **SHOULD** refresh the named definitions in the model context and return a structured replan notice to the model rather than aborting the turn with an unhandled transport exception. Clients **MUST** bound automatic `-32030` refresh-and-reprepare loops per operation: if refreshing a stale collection returns the exact `tag` just reported in `staleTags` (or still omits `tag` when `staleTags` reported `null`), or after a bounded attempt limit (for example, at most two retries), the client **MUST** stop retrying automatically and surface the mismatch rather than looping against a split rollout.
 
 For paginated list endpoints (`tools/list`, `prompts/list`, `resources/list`, `resources/templates/list`, and paginated extension lists):
 
@@ -342,29 +347,30 @@ Under [SEP-2322], `tools/call`, `prompts/get`, and `resources/read` may return `
 
 When sending a Streamable HTTP request whose `params._meta["io.modelcontextprotocol/knownTags"]` contains one or more entries, the client **MUST** mirror that map in the `Mcp-Known-Tags` HTTP request header so L7 load balancers, rollout routers, and API gateways can steer requests to a replica serving matching definitions without parsing JSON-RPC bodies. When `knownTags` is absent or empty (`{}`), the client **MUST NOT** include `Mcp-Known-Tags`.
 
-#### Header Syntax and Value Encoding
+#### Header Syntax
 
-`Mcp-Known-Tags` is a comma-separated list of `<method>=<encoded-tag>` members:
+Because every valid `tag` matches `^[A-Za-z0-9._~:+/=-]{1,256}$` (containing no commas or whitespace), `Mcp-Known-Tags` is a plain comma-separated list of `<method>=<tag>` members requiring no Base64 or sentinel encoding:
 
 ```abnf
-Mcp-Known-Tags  = member *( OWS "," OWS member )
-member          = method-key "=" encoded-tag
-method-key      = 1*safe-char
-encoded-tag     = 1*safe-char / base64-sentinel
-base64-sentinel = "=?base64?" 1*( ALPHA / DIGIT / "+" / "/" ) *2"=" "?="
-safe-char       = %x21 / %x23-2B / %x2D-3C / %x3E-5B / %x5D-7E ; visible ASCII except '"' (0x22), "," (0x2C), "=" (0x3D), "\" (0x5C)
+Mcp-Known-Tags = member *( OWS "," OWS member )
+member         = method-key "=" tag-value
+method-key     = 1*method-char
+method-char    = ALPHA / DIGIT / "." / "_" / "-" / "/" / ":"
+tag-value      = 1*256tag-char
+tag-char       = ALPHA / DIGIT / "." / "_" / "~" / ":" / "+" / "/" / "=" / "-"
 ```
 
-Each `<encoded-tag>` uses literal ASCII when the tag consists solely of visible ASCII characters (`0x21`–`0x7E`) excluding `"` (`0x22`), `,` (`0x2C`), `=` (`0x3D`), and `\` (`0x5C`) and does not start with `=?base64?` and end with `?=`. Any tag containing `"`, `,`, `=`, `\`, whitespace (`0x20`, `0x09`), control characters, non-ASCII UTF-8 bytes, or matching the `=?base64?...?=` sentinel pattern **MUST** be encoded using the existing Streamable HTTP Base64 sentinel format (`=?base64?{Base64EncodedValue}?=`, standard RFC 4648 Base64 over UTF-8 bytes with lowercase markers). Per [RFC 9110 §5.3](https://www.rfc-editor.org/rfc/rfc9110.html#section-5.3) and [§5.6.1](https://www.rfc-editor.org/rfc/rfc9110.html#section-5.6.1), recipients combine multiple `Mcp-Known-Tags` header lines with `,` before parsing and ignore empty list elements (such as trailing commas). Parsers split each non-empty member on its first `=` (`0x3D`) so `=` characters inside `=?base64?...?=` sentinels and Base64 padding remain part of `<encoded-tag>`. Extension list methods participating in `Mcp-Known-Tags` **MUST** use `<method-key>` names composed solely of `<safe-char>`. After combining header lines, duplicate method keys, empty keys, or empty tag values are malformed (`400 Bad Request` / `-32020`).
+Per [RFC 9110 §5.3](https://www.rfc-editor.org/rfc/rfc9110.html#section-5.3) and [§5.6.1](https://www.rfc-editor.org/rfc/rfc9110.html#section-5.6.1), recipients combine multiple `Mcp-Known-Tags` header lines with `,` before parsing and ignore empty list elements (such as trailing commas). Parsers split each non-empty member on its first `=` (`0x3D`) so `=` padding inside Base64-derived tags remains part of `<tag-value>`. Extension list methods participating in `Mcp-Known-Tags` **MUST** use `<method-key>` names composed solely of `<method-char>`. After combining header lines, duplicate method keys, empty keys, or out-of-charset/empty tag values are malformed (`400 Bad Request` / `-32020`).
 
 ```http
 POST /mcp HTTP/1.1
 Host: mcp.example.com
 Content-Type: application/json
+Accept: application/json, text/event-stream
 MCP-Protocol-Version: 2027-XX-XX
 Mcp-Method: tools/call
 Mcp-Name: publish_report
-Mcp-Known-Tags: server/discover=sha256-4b227777d4dd1fc6, tools/list==?base64?djI6dG9vbHM9MSx1aT0x?=
+Mcp-Known-Tags: server/discover=sha256-4b227777d4dd1fc6, tools/list=sha256-9f86d081884c7d65
 
 {
   "jsonrpc": "2.0",
@@ -378,7 +384,7 @@ Mcp-Known-Tags: server/discover=sha256-4b227777d4dd1fc6, tools/list==?base64?djI
       "io.modelcontextprotocol/clientCapabilities": {},
       "io.modelcontextprotocol/knownTags": {
         "server/discover": "sha256-4b227777d4dd1fc6",
-        "tools/list": "v2:tools=1,ui=1"
+        "tools/list": "sha256-9f86d081884c7d65"
       }
     }
   }
@@ -387,21 +393,21 @@ Mcp-Known-Tags: server/discover=sha256-4b227777d4dd1fc6, tools/list==?base64?djI
 
 #### HTTP Server Validation Order and Status Codes
 
-Servers processing Streamable HTTP requests **MUST** decode `Mcp-Known-Tags` and verify exact map equivalence against `params._meta["io.modelcontextprotocol/knownTags"]`—rejecting requests where `Mcp-Known-Tags` is malformed, where `Mcp-Known-Tags` is present alongside an absent or empty `knownTags`, or where `Mcp-Known-Tags` is omitted alongside a non-empty `knownTags`—with HTTP `400 Bad Request` and JSON-RPC error `-32020` (`HeaderMismatch`).
+For requests whose `MCP-Protocol-Version` is at or above the protocol revision introducing this SEP, servers processing Streamable HTTP requests **MUST** parse `Mcp-Known-Tags` and verify exact map equivalence against `params._meta["io.modelcontextprotocol/knownTags"]`—rejecting requests where `Mcp-Known-Tags` is malformed, where `Mcp-Known-Tags` is present alongside an absent or empty `knownTags`, or where `Mcp-Known-Tags` is omitted alongside a non-empty `knownTags`—with HTTP `400 Bad Request` and JSON-RPC error `-32020` (`HeaderMismatch`).
 
-When a server enforces both Streamable HTTP header validation ([SEP-2243]) and definition tags, it **MUST** evaluate incoming requests in three ordered stages:
+After authentication and authorization (`401 Unauthorized` / `403 Forbidden`), a server enforcing both Streamable HTTP header validation ([SEP-2243]) and definition tags **MUST** evaluate incoming requests in three ordered stages (evaluating definition tags strictly against the caller-visible catalog so `-32030` vs. `-32602` cannot act as an existence oracle for hidden primitives):
 
-1. **Standard transport headers, request envelope, and required `_meta`** (`MCP-Protocol-Version`, `Mcp-Method`, `Mcp-Name`, `Mcp-Known-Tags` header–body equivalence, required `_meta` fields, and client capability checks), returning HTTP `400 Bad Request` with `-32020` (`HeaderMismatch`), `-32022` (`UnsupportedProtocolVersion`), `-32021` (`MissingRequiredClientCapability`), or `-32602` (`Invalid params`) on failure.
-2. **Definition tags** (`params._meta["io.modelcontextprotocol/knownTags"]`), returning HTTP `200 OK` or `409 Conflict` with a JSON-RPC `DefinitionTagMismatchError` (`-32030`) body on failure. Servers **MUST NOT** return HTTP `400 Bad Request` for `-32030`.
+1. **Standard transport headers, request envelope, and required `_meta`** (`MCP-Protocol-Version`, `Mcp-Method`, `Mcp-Name`, `Mcp-Known-Tags` header–body equivalence, required `_meta` fields, and client capability checks), returning HTTP `404 Not Found` with `-32601` (`Method not found`) for unknown methods, or HTTP `400 Bad Request` with `-32020` (`HeaderMismatch`), `-32022` (`UnsupportedProtocolVersion`), `-32021` (`MissingRequiredClientCapability`), or `-32602` (`Invalid params`) on failure.
+2. **Definition tags** (`params._meta["io.modelcontextprotocol/knownTags"]`), returning HTTP `409 Conflict` (`Content-Type: application/json`) with a JSON-RPC `DefinitionTagMismatchError` (`-32030`) body on failure (or delivering the JSON-RPC error in-stream if a `text/event-stream` `200 OK` response has already been committed). Streamable HTTP clients **MUST** parse `application/json` JSON-RPC error bodies on HTTP `409 Conflict` responses rather than treating `409` as an opaque transport failure.
 3. **Tool-derived `x-mcp-header` (`Mcp-Param-{Name}`) headers and per-method request processing**, returning HTTP `400 Bad Request` with `-32020` (`HeaderMismatch`) on `Mcp-Param-*` mismatch, followed by normal method execution and error reporting (such as `CallToolResult` with `isError: true` for invalid tool arguments, or `-32602` for invalid `prompts/get` arguments).
 
-Running stage 2 before stage 3 guarantees that when a tool adds or renames an `x-mcp-header` property in `inputSchema`, a caller holding the prior tool definition receives `-32030` (`DefinitionTagMismatch`) rather than a misleading `-32020` (`HeaderMismatch`). Prohibiting `400 Bad Request` on stage 2 prevents clients performing modern-to-legacy fallback probing from mistaking a definition mismatch for a transport/header rejection. No HTTP response header is defined for `tag` because Streamable HTTP responses may stream over `text/event-stream` after status and headers are committed or span multiple paginated requests.
+Running stage 2 before stage 3 guarantees that when a tool adds or renames an `x-mcp-header` property in `inputSchema`, a caller holding the prior tool definition receives `-32030` (`DefinitionTagMismatch`) rather than a misleading `-32020` (`HeaderMismatch`). Using `409 Conflict` for stage 2 gives L7 proxies, logs, and metrics an unambiguous HTTP conflict signal distinct from `400 Bad Request` transport/header errors. No HTTP response header is defined for `tag` because Streamable HTTP responses may stream over `text/event-stream` after status and headers are committed or span multiple paginated requests.
 
 ### Extension Intersections
 
 `TaggedMethod` includes `(string & {})` so extension collection endpoints—such as `skills/list` (`ListSkillsResult` in `ext-skills`)—can extend `TaggedCacheableResult` and participate in `knownTags`, `staleTags`, and `Mcp-Known-Tags` without core schema changes. Content or parameterized extension results (`GetSkillResult`, `ReadResourceDirectoryResult`) remain on `CacheableResult` without `tag`, and per-file `SkillResource.digest` verification continues to govern skill file reads on `resources/read`.
 
-For UI apps (`ext-apps`), item-level `_meta` (including `Tool._meta.ui` and `Resource._meta.ui`) is covered by the collection `tag`; hosts forwarding `tools/call` on behalf of an app view **SHOULD** attach the pinned `knownTags` from discovery. For task-augmented calls (`ext-tasks`), servers **MUST** evaluate `knownTags` synchronously before spawning a task (returning `-32030` without creating a task on rejection, or attaching `staleTags` to `CreateTaskResult._meta` when accepting); subsequent `tasks/get`, `tasks/update`, and `tasks/cancel` calls act on an already-accepted `taskId` and **MUST NOT** be rejected due to later `tools/list` tag drift, transitioning to `status: "failed"` with `-32030` in `FailedTask.error` only if a draining server cannot finish execution. Where request-context extensions such as `experimental-ext-variants` (`io.modelcontextprotocol/server-variant`) partition catalogs per request, both client cache keys and server `tag` computation **MUST** be partitioned by the effective variant.
+For UI apps (`ext-apps`), `Tool._meta.ui` (`resourceUri`, `visibility`) and listed `Resource._meta.ui` (`UIResourceMeta`) are covered by the collection `tag` (note that `resources/read` content `_meta.ui` takes precedence and UI resources may be omitted from `resources/list`). For task-augmented calls (`ext-tasks`), servers **MUST** evaluate `knownTags` synchronously before spawning a task (returning `-32030` without creating a task on rejection, or attaching `staleTags` to `CreateTaskResult._meta` when accepting); subsequent `tasks/get`, `tasks/update`, and `tasks/cancel` calls act on an already-accepted `taskId` and **MUST NOT** be rejected due to later `tools/list` drift. If a draining server fails an already-started task, it **MUST** report a normal task-failure error rather than `-32030`, since side effects may already have occurred. Where request-context extensions such as `experimental-ext-variants` (`io.modelcontextprotocol/server-variant`) partition catalogs per request, clients **MUST** partition cache keys by the client-sent selector (`server-variant`, or absent) while servers **MUST** compute `tag` over the effective (resolved) variant. `ext-events` (which handles schema evolution via cursor epochs) and `ext-server-card` (which does not enumerate primitives) are out of scope; `experimental-ext-interceptors` mutators that rewrite `*/list` responses **MUST** re-mint or strip affected collection `tag` values.
 
 ## Rationale
 
@@ -419,7 +425,7 @@ Publication, client echoing, and enforcement have asymmetric responsibilities. I
 
 ### Tag Acquisition Invariant (`staleTags` Carries Old Tag, Never New Tag)
 
-Returning the server's new tag inside `staleTags` or `-32030` error payloads would invite buggy clients to copy the new tag into the rejected request and retry immediately—bypassing updated descriptions, new confirmation dialogs in `_meta.ui`, and unit changes. Echoing only the client's outdated tag (or `null`) forces clients to read updated definitions via `*/list` or `server/discover` before constructing new calls, while simultaneously giving clients an exact compare-and-invalidate token (`cached.tag === staleTags[method]`) to suppress duplicate refreshes across parallel calls in flight.
+Returning the server's new tag inside `staleTags` or `-32030` error payloads would invite buggy clients to copy the new tag into the rejected request and retry immediately—bypassing updated descriptions, annotations, UI visibility rules, and unit changes. Echoing only the client's outdated tag (or `null`) forces clients to read updated definitions via `*/list` or `server/discover` before constructing new calls, while simultaneously giving clients an exact compare-and-invalidate token (`cached.tag === staleTags[method]`) to suppress duplicate refreshes across parallel calls in flight.
 
 ### Streamable HTTP Request Mirroring vs. HTTP `ETag`
 
@@ -436,13 +442,13 @@ HTTP `ETag` / `If-Match` ([RFC 9110 §13.1](https://www.rfc-editor.org/rfc/rfc91
 
 This proposal is additive and requires no capability flag. Against an older server that omits `tag`, an upgraded client has no tags to pin and omits both `knownTags` and `Mcp-Known-Tags`. If a client carrying persisted tags from an earlier deployment sends `knownTags` on `server/discover` or `subscriptions/listen`, older servers permit unknown keys on `RequestMetaObject` and ignore unrecognized `Mcp-Known-Tags` HTTP headers per RFC 9110; upgraded servers that do not enforce tags MUST likewise ignore unknown method keys and unrecognized tag values in `knownTags` rather than returning `-32602`.
 
-Against an older client, an upgraded server's `tag` field is ignored via `[key: string]: unknown` on `Result`, and incoming invocations omit `knownTags`. Servers MUST NOT return `-32030` (`DefinitionTagMismatchError`) when `io.modelcontextprotocol/protocolVersion` predates the protocol revision introducing this SEP, falling back instead to their untagged compatibility policy and each method's normal error reporting. On Streamable HTTP, restricting `-32030` to HTTP `200 OK` or `409 Conflict` (never `400 Bad Request`) preserves modern-to-legacy version probing, which treats `400` as a transport/header/version error.
+Against an older client, an upgraded server's `tag` field is ignored via `[key: string]: unknown` on `Result`, and incoming invocations omit `knownTags`. Servers MUST NOT return `-32030` (`DefinitionTagMismatchError`) when `io.modelcontextprotocol/protocolVersion` predates the protocol revision introducing this SEP, falling back instead to their untagged compatibility policy and each method's normal error reporting. When first introducing tags across a multi-replica fleet, servers **SHOULD** roll out in two phases—publishing `tag` across all replicas before enabling strict rejection of omitted `knownTags`—to avoid rejecting clients that discovered untagged definitions from older replicas. On Streamable HTTP, returning HTTP `409 Conflict` (with `Content-Type: application/json`) for `-32030` keeps definition mismatches distinct from `400 Bad Request` transport/header errors; clients supporting this protocol revision parse JSON-RPC error bodies on `409`.
 
 ## Security Implications
 
-### Confirmation UI and Annotation Bypass
+### UI Metadata and Annotation Bypass
 
-Changes to `Tool._meta.ui` (confirmation dialogs, visibility rules, CSP declarations) or `Tool.annotations` (`destructiveHint`, `readOnlyHint`) alter host safety gates without changing `inputSchema`. Servers publishing collection tags MUST include item-level `_meta` and `annotations` in `tag` computation, and servers gating destructive actions on client-rendered confirmation UI SHOULD reject calls carrying stale or missing `tools/list` tags with `-32030` before execution.
+Changes to `Tool._meta.ui` (`visibility`, `resourceUri`) or `Tool.annotations` (`destructiveHint`, `readOnlyHint`) alter host safety gates without changing `inputSchema`. Servers publishing collection tags MUST include item-level `_meta` and `annotations` in `tag` computation, and servers gating destructive actions on updated annotations or UI visibility SHOULD reject calls carrying stale or missing `knownTags["tools/list"]` with `-32030` before execution.
 
 ### Cross-Tenant Cache and Tag Isolation
 
@@ -472,10 +478,10 @@ Per [SEP-2484](https://github.com/modelcontextprotocol/modelcontextprotocol/pull
 | `tag-format-and-read-exclusion` | Server | `TaggedCacheableResult` endpoints emit non-empty string `tag` (or omit it); `resources/read` (`ReadResourceResult`) omits `tag`; caller-filtered lists set `cacheScope: "private"`. |
 | `client-pin-known-tags` | Client | Client captures `tag` from `server/discover`, `tools/list`, `prompts/list`, `resources/list`, and `resources/templates/list`, sends `io.modelcontextprotocol/knownTags` on invocations, and preserves pinned tags when a background refresh updates the cache before transmission. |
 | `client-direct-resource-read` | Client | Direct `resources/read` for an un-listed URI omits `resources/list` and `resources/templates/list` from `knownTags` when neither list was used to prepare the read. |
-| `server-reject-pre-execution` | Server | Stale or missing required `knownTags` returns JSON-RPC `-32030` (`DefinitionTagMismatchError`) before lookup, schema validation, and side effects (never `CallToolResult` with `isError: true`), echoing only client tags or `null` in `error.data.staleTags`. |
+| `server-reject-pre-execution` | Server | Stale or missing required `knownTags` returns JSON-RPC `-32030` (`DefinitionTagMismatchError`) before returning lookup or validation errors and before side effects (never `CallToolResult` with `isError: true`), echoing only client tags or `null` in `error.data.staleTags`. |
 | `accept-stale-no-replay` | Client & Server | Compatible stale call executes once with `result._meta["io.modelcontextprotocol/staleTags"]` (never containing the server's current tag); client does not replay the call, deduplicates concurrent refreshes when `cached.tag !== staleTag`, and does not extend `ttlMs` without a fresh fetch. |
 | `pagination-tag-consistency` | Client & Server | Server emits identical `tag` and stable order across cursor pages; when page 2 changes `tag` (or toggles presence), client discards page 1 and restarts without `cursor` within a bounded retry limit. |
 | `mrtr-pinned-tag-retry` | Client & Server | Client echoes original pinned `knownTags` on MRTR retry with `inputResponses`/`requestState`, continues exchange on `InputRequiredResult._meta.staleTags`, and discards `requestState` if retry fails with `-32030`. |
 | `discover-and-subscribe-catchup` | Server | `server/discover` with `knownTags` returns `staleTags` without ever rejecting with `-32030`; `subscriptions/listen` with stale `knownTags` emits `notifications/*/list_changed` after `notifications/subscriptions/acknowledged`. |
-| `http-known-tags-and-ordering` | Client & Server | Client mirrors non-empty `knownTags` in `Mcp-Known-Tags` (using `=?base64?...?=` for `,`, `=`, whitespace, non-ASCII, and sentinel literals) and omits the header when empty; server enforces stage order: `Mcp-Known-Tags` mismatch -> `400`/`-32020`, stale tag -> `200` or `409`/`-32030` (never `400`), then `Mcp-Param-*` -> `400`/`-32020`. |
+| `http-known-tags-and-ordering` | Client & Server | Client mirrors non-empty `knownTags` verbatim in `Mcp-Known-Tags` (omitting the header when empty); server enforces stage order: malformed/out-of-charset `Mcp-Known-Tags` or header–body mismatch -> `400`/`-32020`, stale tag -> `409`/`-32030` (parsed as JSON-RPC error by client), then `Mcp-Param-*` -> `400`/`-32020`. |
 | `backward-compat-version-guard` | Server | Non-enforcing server ignores unknown/malformed `knownTags` without `-32602`; enforcing server never returns `-32030` when `io.modelcontextprotocol/protocolVersion` predates this SEP. |

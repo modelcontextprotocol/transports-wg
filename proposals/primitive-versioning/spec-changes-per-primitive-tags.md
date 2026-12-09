@@ -1,5 +1,7 @@
 # Addendum: Exact Specification Changes — Optional Optimization: Per-Primitive Definition Tags
 
+> **Superseded Draft Note:** This addendum reflects the earlier dual-layer design (layering per-primitive tags on top of collection tags). The current standalone leaf-only specification is in [`XXXX-primitive-definition-tags.md`](XXXX-primitive-definition-tags.md); see [`sep-comparison-delta.md`](sep-comparison-delta.md) for the peer comparison with collection tags.
+
 This document specifies the exact file-by-file changes to [`modelcontextprotocol/modelcontextprotocol`](https://github.com/modelcontextprotocol/modelcontextprotocol) (`draft` specification) for **Optional Optimization: Per-Primitive Definition Tags**, layered strictly on top of [Base: Collection Definition Tags](./spec-changes-base-collection-tags.md) and [PR #77 (`sep/list-cache-unit`)](../list-cache-unit/spec-changes-addendum.md).
 
 All line numbers and diff context lines reflect the specification state **after** applying [PR #77](../list-cache-unit/spec-changes-addendum.md) and [`spec-changes-base-collection-tags.md`](./spec-changes-base-collection-tags.md) onto `modelcontextprotocol/modelcontextprotocol` (`main` @ `e1effa02`).
