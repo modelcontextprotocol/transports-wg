@@ -1,0 +1,288 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Problem Statement: Required Capabilities</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@300;400;600;700&family=JetBrains+Mono:wght@400;600&display=swap">
+<style>
+/* VOICE work: a WG explainer for spec reviewers, plain and exact
+   IDEA a protocol trace you can step through, like a wire capture annotated by hand
+   PICTURE the live sequence diagram: model, client, server; scenario and today/with-SEP switches
+   COLOUR deep sea ground, sky for declared requirements, signal pink for call-time failure, white for what works
+   TYPE Hanken Grotesk 300 large titles + Hanken Grotesk text, JetBrains Mono for wire names
+   LAYOUT title across the top, trace full width beneath; sections as full-width bands; phone stacks title, trace, controls */
+:root{color-scheme:dark;--bg:#0a2540;--bg2:#0d2d4d;--ink:#f4f8fc;--mute:#a9bdd3;--rule:rgba(255,255,255,.14);--sky:#8fd3ff;--pink:#ff5c8a;--chip:rgba(143,211,255,.12)}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Hanken Grotesk",system-ui,sans-serif;overflow-x:clip}
+a{color:var(--sky)}
+code,.mono{font-family:"JetBrains Mono",ui-monospace,monospace;font-size:.88em;overflow-wrap:anywhere}
+.band{padding-block:clamp(28px,4vw,64px);padding-left:max(5vw,16px);padding-right:max(5vw,16px)}
+.band.alt{background:var(--bg2)}
+.wrap{max-width:1240px;margin:0 auto}
+h1{font-weight:300;font-size:clamp(32px,5vw,52px);line-height:1.05;letter-spacing:-.02em;margin:0 0 14px;text-wrap:balance;max-width:20ch}
+h2{font-weight:300;font-size:clamp(26px,3.2vw,36px);line-height:1.1;letter-spacing:-.015em;margin:0 0 14px;text-wrap:balance;max-width:28ch}
+h3{font-size:17px;font-weight:600;margin:24px 0 8px}
+p{max-width:68ch;margin:0 0 12px}
+.lead{font-size:clamp(17px,1.6vw,19px);color:var(--ink);max-width:62ch}
+.mute{color:var(--mute)}
+.small{font-size:14px}
+nav.scroll{display:flex;gap:6px 22px;flex-wrap:wrap;padding:12px max(5vw,16px);border-block:1px solid var(--rule);background:var(--bg);font-size:15px;z-index:5}
+nav.scroll a{color:var(--mute);text-decoration:none;padding:6px 0}
+nav.scroll a:hover,nav.scroll a:focus-visible{color:var(--ink)}
+.topbar{position:sticky;top:0;z-index:5;background:var(--bg)}
+.banner{padding:14px max(5vw,16px);background:var(--bg2);border-bottom:1px solid var(--rule);font-size:clamp(18px,2vw,22px);font-weight:600;letter-spacing:-.01em}
+html{scroll-padding-top:120px}
+.controls{display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center;margin:22px 0 12px}
+.seg{display:inline-flex;border:1px solid var(--rule);border-radius:10px;overflow:hidden;flex-wrap:wrap}
+.seg button,.btn{font:inherit;font-size:15px;color:var(--ink);background:transparent;border:0;padding:0 16px;min-height:44px;cursor:pointer}
+.seg button+button{border-left:1px solid var(--rule)}
+.seg button[aria-pressed=true]{background:var(--ink);color:var(--bg);font-weight:600}
+.btn{border:1px solid var(--rule);border-radius:10px}
+.btn:hover,.seg button:hover{background:rgba(255,255,255,.08)}
+button:focus-visible,a:focus-visible,summary:focus-visible{outline:2px solid var(--sky);outline-offset:2px}
+.steps{display:inline-flex;gap:8px;align-items:center;margin-left:auto}
+.fig{position:relative;min-height:340px;border:1px solid var(--rule);border-radius:12px;background:rgba(0,0,0,.14)}
+.fig>svg{position:absolute;inset:0;width:100%;height:100%}
+svg text{paint-order:stroke;stroke:#0b2744;stroke-width:4px;stroke-linejoin:round}
+.whys{margin:14px 0 6px;padding-left:1.4em;max-width:80ch;columns:2 380px;column-gap:40px}.whys li{margin-bottom:6px;break-inside:avoid}
+.whys b{color:var(--ink)}
+.legend{display:flex;flex-wrap:wrap;gap:6px 20px;font-size:14px;color:var(--mute);margin-top:6px}
+.legend i{display:inline-block;width:22px;height:3px;vertical-align:middle;margin-right:6px;border-radius:2px}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(20px,3vw,48px);align-items:start}
+@media(max-width:760px){.two{grid-template-columns:minmax(0,1fr)}}
+.reqrow{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:8px 0 18px}
+.req{border:1px solid var(--rule);border-radius:8px;padding:8px 12px;font-size:14px;line-height:1.35}
+.req b{display:block;font-family:"JetBrains Mono",monospace;font-weight:600;font-size:13px}
+.req.list{border-color:var(--sky)}
+.req.call{border-color:var(--pink)}
+.span{flex:1 1 100%;border:1px dashed var(--mute);border-radius:8px;padding:8px 12px;font-size:14px;color:var(--mute)}
+.tbl{overflow-x:auto;margin:14px 0}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{text-align:left;vertical-align:top;padding:10px 12px;border-bottom:1px solid var(--rule)}
+th{font-weight:600;color:var(--mute);font-size:14px}
+td:first-child{font-weight:600}
+.yes{color:var(--ink)}.no{color:var(--pink)}
+pre{overflow-x:auto;background:rgba(0,0,0,.25);border:1px solid var(--rule);border-radius:10px;padding:14px 16px;font:13.5px/1.5 "JetBrains Mono",monospace;margin:10px 0}
+pre .k{color:var(--sky)}pre .e{color:var(--pink)}pre .c{color:var(--mute)}
+details{border:1px solid var(--rule);border-radius:10px;padding:0 14px;margin:14px 0}
+summary{cursor:pointer;min-height:44px;display:flex;align-items:center;font-weight:600;color:var(--sky)}
+.opts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:14px 0}
+@media(max-width:760px){.opts{grid-template-columns:minmax(0,1fr)}}
+.opt{border-top:2px solid var(--sky);padding:12px 0 0}
+.opt b{display:block;font-size:17px;margin-bottom:4px}
+.cost{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:clamp(16px,2.5vw,32px);margin:18px 0 6px}
+@media(max-width:860px){.cost{grid-template-columns:minmax(0,1fr)}}
+.cost>div{border-top:3px solid var(--pink);padding-top:12px}
+.cost>div:nth-child(1){border-top-width:1px}
+.cost>div:nth-child(2){border-top-width:2px}
+.cost .n{font-size:14px;color:var(--mute)}
+.cost h3{margin:2px 0 8px;font-size:19px}
+.cost ul{margin:0;padding-left:1.1em}
+.cost li{margin-bottom:8px}
+.adhoc{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(16px,2.5vw,32px);margin:18px 0 10px}
+@media(max-width:760px){.adhoc{grid-template-columns:minmax(0,1fr)}}
+.adhoc>div{border:1px dashed var(--mute);border-radius:12px;padding:16px 18px}
+.adhoc h3{margin:0 0 8px;font-size:18px}
+.mult{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr);gap:clamp(16px,3vw,40px);align-items:start;margin:10px 0 8px}
+@media(max-width:760px){.mult{grid-template-columns:minmax(0,1fr)}}
+.mh{margin:0 0 10px}.mh b{font-size:28px;font-weight:300;margin-right:8px}
+.tags{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:8px}
+.tag{border:1px dashed var(--ink);border-radius:8px;padding:8px 10px;font:12.5px/1.35 "JetBrains Mono",monospace}
+.tag.c{border-color:var(--sky);border-style:solid;background:var(--chip)}
+.tag span{display:block;color:var(--mute)}
+.flow{display:flex;flex-wrap:wrap;align-items:stretch;gap:8px;margin:16px 0}
+.flow div{flex:1 1 170px;border:1px solid var(--rule);border-radius:10px;padding:12px 14px;font-size:15px;position:relative}
+.flow div b{display:block}
+.flow .t{border-color:var(--ink);border-style:dashed}
+.flow .r{border-color:var(--sky)}
+.q{font-size:clamp(20px,2.2vw,26px);font-weight:300;line-height:1.2;margin:4px 0 10px}
+ol.oq{padding-left:1.2em;max-width:78ch}
+ol.oq li{margin-bottom:12px}
+footer{font-size:14px;color:var(--mute)}
+@media(max-width:600px){table{font-size:13px}th,td{padding:6px 4px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--rule)}.stack td{display:flex;justify-content:space-between;gap:12px;border:0;padding:3px 0}.stack td::before{content:attr(data-l);color:var(--mute);font-weight:400;flex:none;max-width:40%}.steps{margin-left:0}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+
+<div class="topbar">
+<div class="banner">Problem Statement: Required Capabilities</div>
+<nav class="scroll" aria-label="Sections">
+<a href="#gap">Why the gap exists</a><a href="#improvise">Improvising mid-turn</a><a href="#adhoc">Workarounds</a><a href="#tags">With Definition Tags</a>
+</nav>
+</div>
+
+<header class="band">
+<div class="wrap">
+<h1>A tool's capability requirements are invisible until the call fails</h1>
+<p class="lead">Since SEP-2575, a client declares its capabilities per request. The <code>tools/list</code> request that decides what the model sees says nothing about what a later <code>tools/call</code> will support. As a result, a tool that needs elicitation or the tasks extension shows up for every client and fails at call time with <code>-32021</code>. This SEP adds the tool's requirements to the list.</p>
+
+<div class="controls">
+  <div class="seg" role="group" aria-label="Scenario" id="sc"></div>
+</div>
+<p class="small mute" id="scnote"></p>
+<div class="fig" id="fig" role="img" aria-label="Sequence diagram between model, client and server"><svg id="seq"></svg></div>
+<ol class="whys" id="why"></ol>
+<div class="legend"><span><i style="background:var(--pink)"></i>failure discovered at call time</span></div>
+</div>
+</header>
+
+
+<section class="band alt" id="gap">
+<div class="wrap two">
+<div>
+<h2>The request that shapes the plan is not the request that needs the capability</h2>
+<p>Under SEP-2575, client capabilities travel on each request as <code>io.modelcontextprotocol/clientCapabilities</code>, scoped to "this request." The capabilities on one request say nothing about another.</p>
+<p>So <code>tools/list</code> carries nothing about what <code>tools/call</code> will support, and the tool list carries nothing about what each tool requires.</p>
+<p class="mute">Only <b>hard</b> requirements cause trouble. A <b>hybrid</b> tool, one that uses elicitation if the call declares it and otherwise falls back (for example, by returning a login URL), already works with per-request capabilities.</p>
+</div>
+<div>
+<h3>Each request speaks only for itself</h3>
+<div class="reqrow">
+  <div class="req list"><b>tools/list</b>capabilities: none relevant<br><span class="mute">decides what the model sees</span></div>
+  <div class="req call"><b>tools/call</b>capabilities: whatever this call has<br><span class="mute">decides whether the tool runs</span></div>
+</div>
+<p class="small mute">The server can't tell from <code>tools/list</code> what the call will support. The client can't tell from the list which tools need what.</p>
+</div>
+</div>
+</section>
+
+<section class="band" id="improvise">
+<div class="wrap">
+<h2>Improvising mid-turn has no good outcome</h2>
+<p>When <code>-32021</code> arrives, the turn is already underway. Every option the harness has costs something, and the costs get worse the longer a client runs.</p>
+<div class="cost">
+<div><span class="n">Baseline</span><h3>Wasted tokens and latency</h3><p>The LLM call that picked the tool and wrote its arguments produced a call that could never succeed. In a multi-step plan, every step before the failing one is wasted too.</p></div>
+<div><span class="n">Worse</span><h3>No clean recovery</h3><ul>
+<li><b>Pass the error on.</b> <code>-32021</code> is a protocol error, not a tool result, and the spec only says a client <em>may</em> show it to the model. The model or the user sees capability jargon in whatever form the harness invents.</li>
+<li><b>Start over without the tool.</b> The model re-plans, and everything spent so far is paid again.</li>
+<li><b>Drop the call silently.</b> The model believes the step happened.</li></ul></div>
+<div><span class="n">Worst</span><h3>Ad hoc memory nobody can undo</h3><p>To avoid failing again, a harness starts keeping its own list of tools it can't call.</p><ul>
+<li>Nothing tells it when to remove an entry, whether the author drops the requirement or the client gains the capability.</li>
+<li>Does it retry after every <code>ttlMs</code>? What if the server sets no TTL?</li>
+<li>Each client invents its own rules, so the same server behaves differently from client to client.</li></ul></div>
+</div>
+</div>
+</section>
+
+<section class="band alt" id="adhoc">
+<div class="wrap">
+<h2>If the protocol stays silent, implementers fill the gap themselves</h2>
+<p>Clients and servers will solve this anyway, outside the spec, in ways that don't interoperate.</p>
+<div class="adhoc">
+<div><h3>Treating tools/list capabilities as a promise for tools/call</h3><p>A client declares <code>elicitation</code> on <code>tools/list</code> and the server filters on it. That isn't what the spec says: capabilities are "relevant to this request." The server can't verify that the later call will match, and it breaks for a client whose capabilities differ from request to request.</p></div>
+<div><h3>Inventing private _meta fields</h3><p>Vendors add their own requirement annotations or request hints for filtering. These don't interoperate, servers end up supporting several of them, and each may have to change as the protocol evolves.</p></div>
+</div>
+<p class="mute">Either way, the ecosystem converges on conventions with no interoperability guarantee. A standard mechanism gives everyone one target instead.</p>
+</div>
+</section>
+
+<section class="band" id="tags">
+<div class="wrap">
+<h2>Definition Tags: every factor a tool list varies on multiplies the tags</h2>
+<div class="two">
+<div><p><a href="https://github.com/modelcontextprotocol/transports-wg/pull/57">Definition Tags</a> (#57, Shaun Smith) is a separate proposal, and it applies however this problem is solved. A tag names one version of a server's tool list.</p>
+<p>Client capabilities could become one more factor the list varies on. How this problem is handled decides whether they do, and so how many tags a server ends up with.</p></div>
+<div><h3 style="margin-top:0">What a tag is</h3><ul class="small" style="padding-left:1.1em;margin:0">
+<li>An opaque string on the <code>tools/list</code> result, next to <code>ttlMs</code> and <code>cacheScope</code>. It covers the complete list the caller can see.</li>
+<li>The client echoes it as <code>knownTags</code> on <code>tools/call</code>. The server can ignore it, honor it, honor it and signal <code>staleTags</code>, or reject the call as stale.</li>
+<li>The server MUST compute it with the same "authorization and tool-selection context" it used to build the list.</li></ul></div>
+</div>
+<h3>What makes a tool list vary</h3>
+<div class="tbl"><table class="stack">
+<thead><tr><th>Factor</th><th>Does the list vary on it?</th><th>Effect on tags</th></tr></thead>
+<tbody>
+<tr><td data-l="Factor">Deployment or configuration</td><td data-l="Varies?">Yes, over time</td><td data-l="Tags">A new tag per change. This is what tags are built for.</td></tr>
+<tr><td data-l="Factor">Authorization (which user)</td><td data-l="Varies?">Often: servers filter tools per user</td><td data-l="Tags">One tag per distinct set of visible tools</td></tr>
+<tr><td data-l="Factor">Language (<a href="https://github.com/modelcontextprotocol/modelcontextprotocol/pull/2792">SEP-2792</a>, open)</td><td data-l="Varies?">When titles and descriptions are translated</td><td data-l="Tags">One tag per language</td></tr>
+<tr><td data-l="Factor">Protocol version</td><td data-l="Varies?">Yes: the version on each request sets which fields a tool definition can carry, and whether tools that rely on newer protocol features are listed</td><td data-l="Tags">One tag per supported version whose list differs</td></tr>
+<tr><td data-l="Factor">Client capabilities</td><td data-l="Varies?">Depends on how this problem is handled</td><td data-l="Tags">If the server shapes the list by capability: one tag per capability set, multiplied by every factor above. If not: no new versions.</td></tr>
+</tbody></table></div>
+<h3>How it multiplies (hypothetical server mid-rollout)</h3>
+<div class="mult">
+<div><p class="mh"><b>4 tags</b> <span class="mute">2 deployments × 2 permission levels</span></p><div class="tags" id="t4"></div></div>
+<div><p class="mh"><b>12 tags</b> <span class="mute">× 3 capability sets: none, elicitation, elicitation + tasks</span></p><div class="tags" id="t12"></div></div>
+</div>
+<h3>Why more tags is a cost</h3>
+<div class="adhoc">
+<div><h3>Servers that honor old tags hold more versions</h3><p>A server keeping old definitions alive, to finish a rollout or let a task complete, has to keep every old variant, not one old list.</p></div>
+<div><h3>Checking a tag needs a context</h3><p>On <code>tools/call</code>, the server compares the client's tag with the current one for the same context. If capabilities are part of that context, which ones count: the call's, or the ones sent on the earlier <code>tools/list</code>? If they differ, the tag never matches, and the client is told to refresh even though nothing changed.</p></div>
+</div>
+</div>
+</section>
+
+<footer class="band alt">
+<div class="wrap">
+<p>Sources: <a href="https://github.com/modelcontextprotocol/transports-wg/pull/31">transports-wg #31, Required Capabilities for Tools</a> (with its tool-list variance analysis) · <a href="https://github.com/modelcontextprotocol/transports-wg/pull/57">transports-wg #57, Definition Tags</a> · <a href="https://github.com/modelcontextprotocol/modelcontextprotocol/issues/2575">SEP-2575</a> · <a href="https://modelcontextprotocol.io/seps/2549-TTL-for-list-results">SEP-2549</a>.</p>
+<p>Field names such as <code>requiredCapabilities</code>, <code>knownTags</code>, and <code>staleTags</code> are draft spellings. The wire layout is still open.</p>
+</div>
+</footer>
+
+<script>
+{
+const SC={
+  deploy:{name:'Login-gated deploy',note:'Assume deploy_to_production prompts the user to log in through elicitation and has no fallback login flow. list_deployments needs no login, so it works everywhere.',tool:'deploy_to_production',cap:'elicitation',other:'list_deployments',plan:'Call deploy_to_production',planSub:'tokens spent choosing it and writing its arguments',fix:'No elicitation here, so the client hides deploy_to_production or shows it as unavailable'},
+  tasks:{name:'Incident root cause',tool:'root_cause_analyze_incident',cap:'the tasks extension',other:'get_incident',plan:'Plan: get_incident, then root_cause_analyze_incident',planSub:'step 1 runs and spends turns; step 2 hits the wall',fix:'No tasks extension, so the client keeps root_cause_analyze_incident out of the plan',note:'Assume root-cause analysis takes a long time, so root_cause_analyze_incident only runs as a task (tasks extension). get_incident works everywhere.'}
+};
+const DEP=['v1','v2'],ROLE=['admin','member'],CAP=['no caps','elicitation','elicit + tasks'];
+document.getElementById('t4').innerHTML=DEP.flatMap(d=>ROLE.map(r=>`<div class="tag">tag<span>${d} · ${r}</span></div>`)).join('');
+document.getElementById('t12').innerHTML=DEP.flatMap(d=>ROLE.flatMap(r=>CAP.map(c=>`<div class="tag c">tag<span>${d} · ${r}</span><span>${c}</span></div>`))).join('');
+
+const steps=s=>[
+  {f:1,t:2,l:'tools/list',s:'capabilities here describe tools/list only',why:'The client asks for tools. Under SEP-2575, the capabilities on this request describe <b>this request</b>, not later calls.'},
+  {f:2,t:1,l:`${s.tool}, ${s.other}`,s:`nothing says ${s.tool} needs ${s.cap}`,why:`The server returns every tool. Neither side knows this client can't run <b>${s.tool}</b>.`},
+  {f:1,t:0,l:'Both tools offered',s:'the model plans around what it sees',why:'The harness puts both tools in the model\'s context.'},
+  {f:0,t:1,l:s.plan,s:s.planSub,k:'warn',why:'The model commits to the tool. The tokens and latency of this LLM call produce a call that can never succeed.'},
+  {f:1,t:2,l:`tools/call ${s.tool}`,s:`clientCapabilities lack ${s.cap}`,why:`Only now does a request carry the capabilities that matter, and they don't include <b>${s.cap}</b>.`},
+  {f:2,t:1,l:'-32021 missing capability',s:`requiredCapabilities: ${s.cap}`,k:'fail',why:'The server fails fast, as the core spec requires. This is a protocol error, not a tool result.'},
+  {n:1,l:'Harness improvises mid-turn: surface jargon, hand the error to the model, or drop the call',k:'fail',why:'The failure arrives mid-conversation, and none of the options is good.'}
+];
+
+const st={sc:'deploy'};
+const scEl=document.getElementById('sc');
+scEl.innerHTML=Object.entries(SC).map(([k,v])=>`<button data-sc="${k}" aria-pressed="${k===st.sc}">${v.name}</button>`).join('');
+const fig=document.getElementById('fig'),svg=document.getElementById('seq'),why=document.getElementById('why');
+const col=k=>k==='fail'?'#ff5c8a':k==='req'?'#8fd3ff':k==='ok'?'#f4f8fc':k==='warn'?'#ffc2d2':'#cfdbe8';
+const mk=k=>k==='fail'?'mf':k==='req'?'mr':'mn';
+const wrap=(t,n)=>{const w=t.split(' '),o=[];let l='';for(const x of w){if((l+' '+x).trim().length>n&&l){o.push(l);l=x}else l=(l+' '+x).trim()}if(l)o.push(l);return o};
+const esc=t=>t.replace(/&/g,'&amp;').replace(/</g,'&lt;');
+const draw=()=>{
+  const W=fig.clientWidth,narrow=W<560,list=steps(SC[st.sc]);
+  const rowH=narrow?74:62,top=74,H=top+list.length*rowH+14;
+  if(Math.abs(fig.clientHeight-H)>1)fig.style.height=H+'px';
+  const lanes=[{n:'Model',x:narrow?.12:.12},{n:narrow?'Client':'Client / harness',x:.5},{n:'Server',x:narrow?.88:.88}];
+  const fs=narrow?12:14,cw=fs*.56;
+  let o=`<defs>${[['mf','#ff5c8a'],['mr','#8fd3ff'],['mn','#cfdbe8']].map(([i,c])=>`<marker id="${i}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="${c}"/></marker>`).join('')}</defs>`;
+  lanes.forEach(l=>{const x=l.x*W,bw=narrow?72:140;o+=`<line x1="${x}" x2="${x}" y1="52" y2="${H-8}" stroke="rgba(255,255,255,.22)" stroke-dasharray="4 5"/><rect x="${x-bw/2}" y="14" width="${bw}" height="36" rx="8" fill="#0d2d4d" stroke="rgba(255,255,255,.35)"/><text x="${x}" y="37" text-anchor="middle" font-size="${fs}" font-weight="600" fill="#f4f8fc">${l.n}</text>`});
+  list.forEach((s,i)=>{
+    const y=top+i*rowH+rowH/2,c=col(s.k);
+    o+=`<g>`;
+    if(s.n!==undefined){
+      const bw=Math.min(W-24,narrow?W-24:460),x=Math.min(Math.max(lanes[s.n].x*W,bw/2+12),W-bw/2-12),ln=wrap(`${i+1}. ${s.l}`,Math.floor((bw-24)/cw)),bh=ln.length*(fs+4)+16;
+      o+=`<rect x="${x-bw/2}" y="${y-bh/2}" width="${bw}" height="${bh}" rx="8" fill="${s.k==='fail'?'rgba(255,92,138,.14)':'rgba(143,211,255,.12)'}" stroke="${c}" stroke-width="1.5"/>`;
+      ln.forEach((t,j)=>o+=`<text x="${x}" y="${y-bh/2+8+(j+1)*(fs+4)-3}" text-anchor="middle" font-size="${fs}" fill="#f4f8fc">${esc(t)}</text>`);
+    }else{
+      const x1=lanes[s.f].x*W,x2=lanes[s.t].x*W,d=x2>x1?1:-1,mid=(x1+x2)/2;
+      const lab=`${i+1}. ${s.l}`,len=lab.length*cw*1.05,sl=s.s.length*cw*.92;
+      const cl=(L)=>Math.min(Math.max(mid,L/2+6),W-L/2-6);
+      o+=`<line x1="${x1+d*4}" x2="${x2-d*6}" y1="${y}" y2="${y}" stroke="${c}" stroke-width="${s.k==='fail'?2.2:1.6}" marker-end="url(#${mk(s.k)})"/>`;
+      o+=`<text x="${cl(len)}" y="${y-8}" text-anchor="middle" font-size="${fs}" font-weight="600" fill="${c}" font-family="JetBrains Mono,monospace">${esc(lab)}</text>`;
+      o+=`<text x="${cl(sl)}" y="${y+18}" text-anchor="middle" font-size="${fs-1.5}" fill="#a9bdd3">${esc(s.s)}</text>`;
+    }
+    o+='</g>';
+  });
+  svg.setAttribute('viewBox',`0 0 ${W} ${H}`);svg.innerHTML=o;
+  document.getElementById('scnote').textContent=SC[st.sc].note;
+  why.innerHTML=list.map(s=>`<li>${s.why}</li>`).join('');
+};
+const ro=new ResizeObserver(draw);ro.observe(fig);
+const set=(k,v)=>{st[k]=v;document.querySelectorAll('[data-sc]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.sc===st.sc));draw()};
+scEl.addEventListener('click',e=>{const b=e.target.closest('[data-sc]');if(b)set('sc',b.dataset.sc)});
+draw();
+}
+</script>
+</body>
+</html>
