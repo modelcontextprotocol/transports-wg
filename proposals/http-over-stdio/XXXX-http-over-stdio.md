@@ -103,8 +103,8 @@ This specification uses four terms consistently:
   defined for protocol revisions `2026-07-28` and earlier.
 - **HTTP/2 over STDIO:** JSON-RPC messages carried in cleartext HTTP/2 frames over
   `stdin` and `stdout`, with MCP metadata in HTTP headers.
-- **Bootstrap discovery:** The `server/discover` request sent over legacy STDIO using
-  `2026-07-28` so multi-version peers can select a protocol revision.
+- **Discovery probe:** The `server/discover` request sent over legacy STDIO using
+  `2026-07-28` so multi-version peers can determine mutually supported revisions.
 - **Message boundary:** A point on `stdin` immediately after the trailing `LF` (`0x0A`)
   byte of a complete legacy JSON-RPC message, or byte zero before any message is sent.
 
@@ -433,7 +433,7 @@ DATA (stream 1, END_STREAM)
 | Lifecycle and logging         | Subprocess `stdin` and `stdout` pipes, plus `stderr` for server logging | Network sockets and HTTP endpoints (host-managed logging)       |
 | Access and security           | Inherited pipes, no `Origin` check, no HTTP auth in this SEP            | Network listeners, TLS, `Origin` check, and HTTP auth           |
 | HTTP version and cancellation | Mandatory HTTP/2 (`RST_STREAM` with `CANCEL`)                           | Negotiated HTTP/1.1 (close connection) or HTTP/2 (`RST_STREAM`) |
-| Startup                       | Direct prior knowledge or bootstrap discovery                           | Direct network HTTP requests                                    |
+| Startup                       | Direct prior knowledge or discovery upgrade                             | Direct network HTTP requests                                    |
 
 SDKs SHOULD hide HTTP/2 framing, stream management, and pipe-level shutdown details
 behind the same transport abstraction used for `streamable-http`. Applications still see
@@ -450,22 +450,20 @@ frame), the server MUST NOT write unsolicited bytes to `stdout`.
 
 #### Server Startup
 
-Every server supporting `2027-03-30` (including `2027-03-30`-only servers) MUST accept
-both of these on `stdin` at startup:
+Every server supporting `2027-03-30` MUST accept a 24-byte HTTP/2 client connection
+preface starting at byte zero on `stdin`. How it responds to legacy JSON-RPC requests
+depends on whether it also supports older revisions:
 
-1. **Direct HTTP/2:** A 24-byte HTTP/2 client connection preface starting at byte zero.
-2. **Bootstrap discovery:** A legacy JSON-RPC `server/discover` request using
-   `2026-07-28`, even if the server does not serve ordinary `2026-07-28` requests. A
-   `2027-03-30`-only server answers this `2026-07-28` request with `supportedVersions`
-   declaring only `2027-03-30`, letting multi-version clients switch to HTTP/2 on the
-   same pipes.
-
-If a server supports no revision prior to `2027-03-30` and receives any legacy JSON-RPC
-request other than bootstrap `server/discover` (including `initialize`), it MUST return
-[`UnsupportedProtocolVersionError`][version-error] (`-32022`) with its supported
-versions in `error.data.supported` and MUST NOT switch framing. A server supporting
-`2026-07-28` without `2025-11-25` MUST likewise reject legacy `initialize` with
-`-32022`.
+- **`2027-03-30`-only servers:** MUST reject any legacy JSON-RPC request (including
+  `server/discover` and `initialize`) with
+  [`UnsupportedProtocolVersionError`][version-error] (`-32022`), listing `2027-03-30` in
+  `error.data.supported`, and MUST NOT switch framing until a valid HTTP/2 preface
+  arrives.
+- **Multi-version servers (`2027-03-30` and earlier revisions):** Serve legacy STDIO
+  requests for their supported older revisions and include `2027-03-30` in
+  `supportedVersions` on `server/discover` (when `2026-07-28` is supported). Unsupported
+  legacy requests (such as `initialize` when `2025-11-25` is unsupported) MUST be
+  rejected with `-32022`, listing all supported versions in `error.data.supported`.
 
 #### Client Startup
 
@@ -480,9 +478,10 @@ Clients take one of two startup paths depending on the revisions they support:
 - **Discovery probe (multi-version clients):** A client supporting both `2027-03-30` and
   an older revision SHOULD start by sending a legacy JSON-RPC `server/discover` request
   using `2026-07-28` rather than sending the HTTP/2 preface first, because preface bytes
-  prevent same-pipe fallback to legacy STDIO. On a `DiscoverResult`, it picks the newest
-  mutually supported revision (`2027-03-30`, then `2026-07-28`, then `2025-11-25`) or
-  shuts down the subprocess and reports incompatibility if none match.
+  prevent same-pipe fallback to legacy STDIO. The client checks for mutually supported
+  revisions in `supportedVersions` (on a `DiscoverResult`) or `error.data.supported` (on
+  `-32022`), picking the newest (`2027-03-30`, then `2026-07-28`, then `2025-11-25`), or
+  shuts down the subprocess and reports version incompatibility if none match.
 
 ```mermaid
 flowchart TD
@@ -504,9 +503,8 @@ flowchart TD
 
     Start -->|"Yes (multi-version)"| Discover
     Start -->|"No (2027-03-30 only)"| Preface
-    Outcome -->|"2027-03-30 (newest mutual)"| Preface
-    LegacyStateless -.->|"Optional later switch<br/>(if 2027-03-30 advertised)"| Preface
-    Outcome -->|"Modern error, no shared revision,<br/>or timeout (no 2025-11-25)"| Fail
+    Outcome -->|"2027-03-30 (result or -32022)"| Preface
+    Outcome -->|"Incompatible, other modern error,<br/>or timeout (no 2025-11-25)"| Fail
     Init -->|"Error or timeout"| Fail
     Preface -->|"Non-HTTP/2 bytes or timeout"| Fail
 
@@ -514,32 +512,25 @@ flowchart TD
     style HTTP2 fill:transparent,stroke:#2563eb,stroke-width:2px
 ```
 
-There is no separate upgrade RPC. Advertising `2027-03-30` in `supportedVersions`
-commits the server to accepting the HTTP/2 preface at any quiet JSON-RPC message
-boundary, and sending the preface commits the switch.
+There is no separate upgrade RPC. Advertising `2027-03-30` in `supportedVersions` (on a
+`DiscoverResult`) or `error.data.supported` (on `-32022`) commits the server to
+accepting the HTTP/2 preface at the next JSON-RPC message boundary, and sending the
+preface commits the switch.
 
 #### Switching from Legacy STDIO to HTTP/2
 
-1. **When to switch:** After the server advertises `2027-03-30`, the client MAY switch
-   immediately. If both peers also support `2026-07-28`, the client MAY stay on
-   stateless `2026-07-28` and switch at any later quiet message boundary. Clients MUST
-   NOT send ordinary `2026-07-28` requests unless the server advertised `2026-07-28`.
-2. **Client quiescing:** Before sending any byte of the HTTP/2 preface, the client MUST
-   finish consuming all pending legacy responses. If legacy `subscriptions/listen`
-   streams are open, the client MUST send `notifications/cancelled` for each and wait up
-   to a bounded deadline for each closing response; if that deadline expires with a
-   stream still open, the client MUST stay on legacy STDIO and MUST NOT send the
-   preface.
-3. **Server handoff and preface check:** The server MUST keep accepting legacy JSON-RPC
-   until the preface arrives, flush all pending legacy responses (including trailing
-   `LF` bytes) before switching parsers, and preserve buffered or partial bytes across
-   handoff. When buffered bytes at a message boundary could still match either JSON-RPC
-   or the 24-byte preface, the server MUST wait for enough bytes (within a bounded read
-   timeout) and validate the complete 24-byte preface before sending `SETTINGS`; if
-   bytes match neither, the server MUST close `stdout` and exit. After sending the
-   preface, the client MUST enforce a bounded deadline for the server's initial
-   `SETTINGS` frame.
-4. **One-way switch:** Once the client sends any byte of the preface, clients and
+1. **Client readiness:** Before sending any byte of the HTTP/2 preface, the client MUST
+   finish consuming the discovery probe response (and any other pending legacy
+   responses). After sending the preface, the client MUST enforce a bounded deadline for
+   the server's initial `SETTINGS` frame.
+2. **Server handoff and preface check:** The server MUST flush all pending legacy
+   JSON-RPC responses (including trailing `LF` bytes) before switching parsers and
+   preserve buffered or partial bytes across handoff. When buffered bytes at a message
+   boundary could still match either JSON-RPC or the 24-byte preface, the server MUST
+   wait for enough bytes (within a bounded read timeout) and validate the complete
+   24-byte preface before sending `SETTINGS`; if bytes match neither, the server MUST
+   close `stdout` and exit.
+3. **One-way switch:** Once the client sends any byte of the preface, clients and
    servers MUST NOT return to legacy STDIO on those pipes (the server MAY only finish
    flushing legacy responses already pending before the switch). Any preface error,
    truncation, EOF, or HTTP/2 startup failure ends the connection (the client shuts down
@@ -550,9 +541,13 @@ boundary, and sending the preface commits the switch.
 When `server/discover` fails or times out, multi-version clients follow the existing
 `2026-07-28` STDIO fallback rules ([`stdio.mdx` Backward Compatibility][stdio-compat]):
 
-- **Recognized modern error** (`-32022`, `-32020`,
+- **`-32022` (`UnsupportedProtocolVersionError`):** Clients MUST NOT fall back to
+  `initialize`. Check `error.data.supported` and select the newest mutually supported
+  revision (upgrading to HTTP/2 if `2027-03-30` is listed); if none match, shut down the
+  subprocess and report version incompatibility.
+- **Other recognized modern errors** (`-32020`,
   `MissingRequiredClientCapabilityError`): Clients MUST NOT fall back to `initialize`;
-  shut down the subprocess and report bootstrap incompatibility.
+  shut down the subprocess and report startup incompatibility.
 - **Any other error or discovery timeout:** Clients supporting `2025-11-25` fall back to
   the stateful `initialize` handshake (reusing the running process when possible, or
   restarting with bounded retries if the server exited). Clients without `2025-11-25`
@@ -612,11 +607,12 @@ URL. Pinning `POST http://mcp.stdio.invalid/` keeps every client and server alig
   Requiring users to edit client configurations stalls adoption, increases the risk of
   misconfiguring older servers with `stdio-v2`, and makes it harder to retire legacy
   STDIO later.
-- **Reusing `server/discover`:** Following that discussion, the WG designed
-  [Propose HTTP over STDIO negotiation](https://github.com/modelcontextprotocol/transports-wg/pull/66). The handshake reuses
-  `server/discover` (`supportedVersions`) instead of adding a new upgrade RPC or
-  requiring an environment variable. Every `2026-07-28` peer already implements
-  `server/discover`.
+- **Reusing `server/discover` and `-32022`:** Following that discussion, the WG designed
+  [Propose HTTP over STDIO negotiation](https://github.com/modelcontextprotocol/transports-wg/pull/66).
+  Multi-version servers advertise `2027-03-30` in `server/discover` (`supportedVersions`),
+  and `2027-03-30`-only servers simply reject any legacy JSON-RPC request with `-32022`
+  listing `2027-03-30` in `error.data.supported`. This avoids both a new upgrade RPC and
+  a special `2026-07-28` bootstrap handler on `2027-03-30`-only servers.
 
 ### Negotiation Safety Choices
 
@@ -627,11 +623,10 @@ URL. Pinning `POST http://mcp.stdio.invalid/` keeps every client and server alig
 - **One-way switching:** Returning from binary HTTP/2 framing to newline-delimited
   JSON-RPC on raw pipes would create ambiguous parser states. Making the switch
   irreversible keeps framing transitions clean.
-- **Anytime upgrade on `2026-07-28` versus lock-in on `2025-11-25`:** Because
-  `2026-07-28` is stateless, peers can switch to HTTP/2 at any quiet JSON-RPC boundary.
-  Clients only need to finish pending exchanges and close active legacy subscriptions
-  first. By contrast, locking a connection onto `2025-11-25` once `initialize` succeeds
-  avoids undefined session teardown when mixing stateful and stateless revisions.
+- **Startup upgrade and lock-in on `2025-11-25`:** Upgrading right after startup
+  discovery avoids mid-session subscription teardown, and locking a connection onto
+  `2025-11-25` once `initialize` succeeds avoids undefined session teardown when mixing
+  stateful and stateless revisions.
 
 ## Backward Compatibility
 
@@ -651,11 +646,11 @@ revisions `2026-07-28` and earlier.
 
 1. **Automatic migration:** Multi-version clients probe with `server/discover` and
    upgrade compatible servers to HTTP/2 over STDIO automatically.
-2. **Direct startup:** Clients that drop older protocol revisions skip bootstrap
-   discovery and send the HTTP/2 client preface immediately.
-3. **Future deprecation:** Once ecosystem adoption matures, legacy STDIO and bootstrap
-   discovery can enter MCP's formal deprecation timeline. This SEP enables future
-   deprecation without deprecating legacy STDIO immediately.
+2. **Direct startup:** Clients that drop older protocol revisions skip legacy discovery
+   and send the HTTP/2 client preface immediately.
+3. **Future deprecation:** Once ecosystem adoption matures, legacy STDIO and the startup
+   `-32022` probe response can enter MCP's formal deprecation timeline. This SEP enables
+   future deprecation without deprecating legacy STDIO immediately.
 
 ## Security Implications
 
@@ -702,17 +697,16 @@ traceability file must cover:
 1. **Direct HTTP/2 startup:** Prior-knowledge connection against a `2027-03-30` server,
    incompatibility reporting against a legacy server returning JSON, and startup timeout
    reporting when no `SETTINGS` frame arrives.
-2. **Server bootstrap:** A `2027-03-30`-only server answering JSON-RPC `server/discover`
-   (`2026-07-28`), rejecting non-bootstrap legacy requests (including `initialize`) with
-   `-32022`, and accepting a direct HTTP/2 preface.
+2. **Server startup:** A `2027-03-30`-only server rejecting any legacy JSON-RPC request
+   (including `server/discover` and `initialize`) with `-32022` listing `2027-03-30` in
+   `error.data.supported`, and accepting both direct and post-`-32022` HTTP/2 prefaces.
 3. **Wire fixture and header checks:** The annotated `tools/call` example as a positive
    fixture, plus method (`405`), path (`404`), and scheme or host (`400`) rejection,
    `HeaderMismatch` (`-32020`), and verifying that JSON-RPC payload errors fail only
    their stream rather than closing the HTTP/2 connection.
-4. **Framing switch and parser handoff:** Upgrade immediately after discovery and after
-   ordinary `2026-07-28` requests (including closing open legacy `subscriptions/listen`
-   streams first, and staying on legacy STDIO if closing times out). Test with
-   fragmented prefaces and coalesced reads.
+4. **Framing switch and parser handoff:** Upgrade after `DiscoverResult` (multi-version
+   server) and after `-32022` (`2027-03-30`-only server), including fragmented prefaces
+   and coalesced reads.
 5. **Concurrency and flow control:** Concurrent short requests completing alongside an
    unread `subscriptions/listen` stream that exhausts its stream window, without
    starving the connection window or stream slots.
@@ -721,13 +715,15 @@ traceability file must cover:
    (`CANCEL`), HPACK and connection-window continuity after reset, and
    completion-versus-cancellation races.
 7. **Legacy fallback:** Unrecognized discovery errors (`-32601`, `-32602`), discovery
-   timeout fallback, modern-error non-fallback (`-32022`, `-32020`), and mutual lock-in
-   onto `2025-11-25` after `initialize` succeeds.
+   timeout fallback, `-32022` upgrade and incompatibility handling without fallback,
+   other modern-error non-fallback (`-32020`), and mutual lock-in onto `2025-11-25` after
+   `initialize` succeeds.
 8. **Lifecycle and failures:** Graceful shutdown via `stdin` EOF (with and without
    client `GOAWAY`), `stdout` and `stderr` draining, server `GOAWAY` `last_stream_id`
    and `REFUSED_STREAM` retry safety, unexpected EOF, and malformed preface rejection.
-9. **`stderr` isolation:** Verifying that UTF-8 `stderr` output during bootstrap and
-   HTTP/2 operation does not interfere with protocol traffic or trigger false errors.
+9. **`stderr` isolation:** Verifying that UTF-8 `stderr` output during startup
+   negotiation and HTTP/2 operation does not interfere with protocol traffic or trigger
+   false errors.
 
 [rfc2119]: https://www.rfc-editor.org/rfc/rfc2119.html
 [rfc6761-6.4]: https://www.rfc-editor.org/rfc/rfc6761.html#section-6.4
