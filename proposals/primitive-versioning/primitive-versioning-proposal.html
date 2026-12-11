@@ -1288,6 +1288,9 @@ details.wire-details[open] summary::before {
       <p>
         <strong>Because clients only ever compare exact opaque equality (<code>===</code>)</strong>, servers and 1:N gateways can pack private prefixes into that single string with zero client parsing.
       </p>
+      <p>
+        <strong>Why return <code>methods</code> with a stale tag?</strong> The tag tells the client which version it used, not what to refresh. Suppose a <code>tools/call</code> is rejected because the server&rsquo;s instructions changed. If the client guesses <code>tools/list</code> from the call, it can get a new tool tag and still replan using the old instructions. Returning <code>methods: ["tools/list", "server/discover"]</code> tells it to refresh both, without decoding the tag or guessing which cache the server means.
+      </p>
     </div>
 
     <!-- NEW Centerpiece Diagram: Opaque Tag Anatomy & 1:N Gateway Peeling -->
@@ -1308,7 +1311,7 @@ details.wire-details[open] summary::before {
         <div class="req-cell">
           <h3>Optional compound prefixes (<code id="b-comp-code">L1:M1</code> / <code>D1:L1:M1</code>)</h3>
           <p>
-            Prepend a catalog-membership prefix (<code>L1:</code>) so stateless replicas verify <code>M1 = M1</code>, run once, and return advisory <code>stale: { methods: ["tools/list"] }</code>. Prepend a <code>server/discover</code> instructions prefix (<code>D1:</code>) to reject incompatible instruction drift pre-execution (<code>-32030</code>) with <code>methods: ["tools/list", "server/discover"]</code>.
+            Prepend a catalog-membership prefix (<code>L1:</code>) so stateless replicas verify <code>M1 = M1</code>, run once, and return advisory <code>stale: { methods: ["tools/list"], tag: "<span id="b-stale-tag">L1:M1</span>" }</code>. Prepend a <code>server/discover</code> instructions prefix (<code>D1:</code>) to reject incompatible instruction drift pre-execution (<code>-32030</code>) with <code>methods: ["tools/list", "server/discover"]</code>.
           </p>
         </div>
       </div>
@@ -1460,7 +1463,7 @@ details.wire-details[open] summary::before {
             <tr>
               <td><strong>How are <code>resources/read</code> calls checked?</strong></td>
               <td>Client sends <code>knownTags["resources/list"]</code> or <code>knownTags["resources/templates/list"]</code>; untagged direct URI reads are never rejected.</td>
-              <td>Client sends the matched <code>Resource.tag</code> or <code>ResourceTemplate.tag</code>; server evaluates against whichever descriptor its URI router selects; untagged reads are never rejected.</td>
+              <td>Client sends the matched <code>Resource.tag</code> or <code>ResourceTemplate.tag</code>; server evaluates against whichever descriptor its URI router selects. The stale hint names <code>resources/list</code>, <code>resources/templates/list</code>, or both; <code>resources/read</code> alone cannot distinguish them. A read cannot be rejected solely for omitting the tag.</td>
             </tr>
           </tbody>
         </table>
@@ -1989,7 +1992,7 @@ details.wire-details[open] summary::before {
         '<rect x="28" y="62" width="208" height="34" rx="6" fill="#EFF6FF" stroke="#93C5FD" stroke-width="1.2"/>' +
         '<text x="132" y="84" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="13.5" font-weight="600" fill="#1D4ED8">"' + esc(fullTag) + '"</text>' +
         '<text x="28" y="118" font-family="Inter, sans-serif" font-size="12.5" fill="#334155">Treats tag as one opaque string.</text>' +
-        '<text x="28" y="138" font-family="Inter, sans-serif" font-size="12.5" font-weight="600" fill="#0F172A">Only checks: cached === stale.tag</text>' +
+        '<text x="28" y="138" font-family="Inter, sans-serif" font-size="12.5" font-weight="600" fill="#0F172A">List check: cached tag === stale.tag</text>' +
 
         /* Hop 2: 1:N Gateway */
         '<rect x="334" y="14" width="252" height="156" rx="7" fill="#F8FAFC" stroke="#94A3B8" stroke-width="1.35"/>' +
@@ -2150,7 +2153,7 @@ details.wire-details[open] summary::before {
     var tOld = esc(ex.t2old);
     var tNew = esc(ex.t2new);
     document.getElementById('race-copy').innerHTML =
-      'Suppose <code>' + tool + '</code> gets a <strong>compatible</strong> edit (<code>' + tOld + ' &rarr; ' + tNew + '</code>, accept-stale mode) while two calls are in flight. Because stale hints echo only the outdated tag the call used (<code>' + tOld + '</code>), concurrent replies reduce to one check: <strong>refresh only if your cache still holds <code>' + tOld + '</code></strong>.';
+      'Suppose <code>' + tool + '</code> gets a <strong>compatible</strong> edit (<code>' + tOld + ' &rarr; ' + tNew + '</code>, accept-stale mode) while two calls are in flight. Both replies echo <code>' + tOld + '</code>. <strong>Refresh <code>tools/list</code> only if the cached tool still has that tag.</strong> For any additional method in the hint (such as <code>server/discover</code>), refresh it only if no refresh of that method has completed since the call was prepared.';
 
     document.getElementById('race-svg-wrap').innerHTML =
       '<svg viewBox="0 0 920 264" role="img" aria-label="Concurrent calls with stale tag trigger one tools/list refresh">' +
@@ -2534,6 +2537,7 @@ details.wire-details[open] summary::before {
     /* Tab 3: Option B */
     document.getElementById('b-pure-code').textContent = sol.t2old + ' → ' + sol.t2new;
     document.getElementById('b-comp-code').textContent = 'L1:' + sol.t1;
+    document.getElementById('b-stale-tag').textContent = 'L1:' + sol.t1;
     document.getElementById('wire-btn-added').textContent = 'Tool added (L1:' + sol.t1 + ')';
     document.getElementById('anatomy-svg-wrap').innerHTML = renderAnatomySvg(sol);
     renderMechanicsTable(sol);
