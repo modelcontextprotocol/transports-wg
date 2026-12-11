@@ -1,163 +1,198 @@
-# Proposal: Negotiate HTTP/2 over STDIO through discovery
+# Negotiate HTTP/2 over STDIO through Upgrade
 
-**Status:** Draft. See the [problem statement](problem-statement.md) and
+This proposal builds on the [problem statement](problem-statement.md) and
 [communication channel decision](communication-channel-decision.md).
 
-## Proposal
+When moving from **legacy STDIO** (newline-delimited JSON-RPC) to **HTTP/2 over STDIO**
+(cleartext HTTP/2 over `stdin` and `stdout`), peers need to negotiate framing on the
+`stdio` transport.
 
-The proposed 2027-03 revision requires HTTP, using HTTP/2 over STDIO locally.
-Advertising it in `supportedVersions` lets the client switch directly to HTTP/2
-without a separate capability or upgrade RPC.
+Inspired by [HTTP/1.1 Upgrade][upgrade], this design switches framing on the existing
+subprocess pipes rather than adding a new `stdio-v2` transport name. Existing `stdio`
+client configurations keep working without manual edits, and compatible servers switch
+without restarting. The full HTTP/2 wire binding is separate work.
 
-**Compatible peers negotiate without restarting the server**, retaining existing
-`stdio` configuration and avoiding repeated startup effects. Servers supporting
-2027-03 must accept JSON-RPC `server/discover` using `2026-07-28` as a bootstrap
-exception, even if they do not serve ordinary requests at that older version.
-The full HTTP/2 binding is separate work.
+## Relevant versions of MCP
 
-## Version key
+Negotiation bridges three MCP protocol revisions on `stdio`:
 
-| Version | Behavior on STDIO |
-| --- | --- |
-| **2025-11 — stateful** | JSON-RPC with `initialize` and `notifications/initialized`. |
-| **2026-07 — stateless** | JSON-RPC with discovery and per-request metadata. |
-| **2027-03 — HTTP/2** | Stateless MCP over HTTP/2, with JSON-RPC discovery available during migration. |
+| Revision     | Framing on `stdio`                                                      |
+| ------------ | ----------------------------------------------------------------------- |
+| `2025-11-25` | Stateful legacy STDIO (`initialize` and `notifications/initialized`).   |
+| `2026-07-28` | Stateless legacy STDIO (`server/discover` and per-request metadata).    |
+| `2027-03-30` | Proposed stateless HTTP/2 over STDIO, with startup discovery supported. |
 
-These are shorthand labels for `2025-11-25`, `2026-07-28`, and a proposed future
-revision. **2027-03 is a placeholder, not an assigned specification version.**
-Wire messages use full revision identifiers.
+Wire messages always use full revision identifiers. When peers share more than one
+revision, they pick the newest one: `2027-03-30`, then `2026-07-28`, then `2025-11-25`.
 
-**Prefer the newest mutually supported version found by discovery:** 2027-03, then
-2026-07, then 2025-11. JSON-RPC bootstrap discovery uses `2026-07-28`; its result
-selects the version for subsequent requests. A 2025-11-only client starts with
-`initialize`.
+## Proposed design
 
-## Handshake
+A multi-version client starts by sending a `2026-07-28` `server/discover` request over
+legacy STDIO (**bootstrap discovery**). If the server advertises `2027-03-30` in
+`supportedVersions`, the client upgrades the same pipes to HTTP/2:
 
 ```mermaid
 sequenceDiagram
     participant C as Client
     participant S as Server
-    C->>S: server/discover using 2026-07-28 over JSON-RPC
-    S->>C: supportedVersions includes 2027-03
-    Note over C,S: Client selects 2027-03
-    C->>S: HTTP/2 client preface and SETTINGS
+    C->>S: server/discover (2026-07-28) over legacy STDIO
+    S->>C: supportedVersions includes 2027-03-30
+    Note over C,S: Client picks 2027-03-30
+    C->>S: 24-byte HTTP/2 preface + SETTINGS
     S->>C: HTTP/2 SETTINGS
-    Note over C,S: Acknowledge SETTINGS and continue MCP over HTTP/2
+    Note over C,S: Both acknowledge SETTINGS and run MCP over HTTP/2 (2027-03-30)
 ```
 
-After discovery selects 2027-03, the client sends the standard
-[HTTP/2 preface][http2] and SETTINGS. The preface selects framing; subsequent
-requests declare 2027-03 through [per-request metadata][versions].
+There is no separate upgrade RPC. Once the server advertises `2027-03-30`, it must
+accept the 24-byte [HTTP/2 preface][rfc9113-3.4], and sending that preface starts the
+switch. Later HTTP/2 requests carry `2027-03-30` in [per-request metadata][versions].
 
-Like [HTTP/1.1 Upgrade][upgrade], this changes the protocol on an existing
-connection at a message boundary. Advertising 2027-03 commits the server to
-accepting a valid HTTP/2 preface at any later JSON-RPC message boundary.
-There is no additional accept/reject exchange: the preface commits the switch.
-This is allowed after initialization or application requests, not just at startup.
+The switch is one-way, because moving back from binary HTTP/2 frames to line-delimited
+JSON-RPC would make framing ambiguous. Once the client writes any byte of the preface,
+neither side returns to legacy STDIO on those pipes. The server only finishes flushing
+legacy responses it already had in flight.
 
-Before sending the preface, the client must finish all pending JSON-RPC exchanges.
-The server must keep accepting JSON-RPC until the preface arrives, and flush all
-responses, including their final LF bytes, before switching. This includes both
-responses when discovery and fallback `initialize` overlap, whichever finishes
-first. No JSON-RPC output may follow the switch.
+### Startup behavior for `2027-03-30`
 
-Validate the preface before sending SETTINGS. Preserve partial reads and
-buffered bytes during parser handoff. During bootstrap, send no unsolicited
-stdout messages; diagnostics stay on stderr.
+These startup rules apply to servers and clients that implement the proposed
+`2027-03-30` revision. During startup, a server must not write unsolicited bytes to
+`stdout` before its first solicited response or `SETTINGS` frame. Diagnostics stay on
+`stderr`.
 
-## Backward compatibility
+#### Servers
 
-**HTTP** means only 2027-03, **STDIO** means only 2026-07 and/or 2025-11,
-and **Both** means 2027-03 plus at least one older version. For example:
+Every server supporting `2027-03-30` (including a `2027-03-30`-only server) must accept
+two startup inputs on `stdin`:
 
-| Client supports | Server supports | Selected version | Result |
-| --- | --- | --- | --- |
-| 2027-03, 2026-07, 2025-11 | 2027-03, 2026-07, 2025-11 | 2027-03 | Switch to HTTP/2. |
-| 2027-03, 2026-07, 2025-11 | 2026-07, 2025-11 | 2026-07 | Continue stateless JSON-RPC. |
-| 2026-07, 2025-11 | 2027-03, 2026-07, 2025-11 | 2026-07 | Continue stateless JSON-RPC. |
-| 2027-03, 2026-07, 2025-11 | 2025-11 | 2025-11 | Fall back to stateful initialization. |
-| 2025-11 | 2027-03, 2026-07, 2025-11 | 2025-11 | Initialize directly. |
-| 2027-03 | 2026-07, 2025-11 | None | Report incompatibility. |
+1. **Direct HTTP/2:** A 24-byte HTTP/2 preface starting at byte zero.
+2. **Bootstrap discovery:** A legacy STDIO `server/discover` request using `2026-07-28`,
+   even if the server does not serve ordinary `2026-07-28` requests. A `2027-03-30`-only
+   server answers with `supportedVersions` declaring only `2027-03-30`.
 
-The [existing handshake][stdio] selects stateless JSON-RPC or stateful
-initialization. The new handshake adds HTTP/2 after discovery. Choose the newest
-version both peers support; no shared version means incompatibility. The diagram
-shows initial selection; either JSON-RPC path may later switch to HTTP/2.
+Accepting bootstrap discovery lets multi-version clients probe safely and upgrade on the
+same pipes. If a `2027-03-30`-only server receives any other legacy request (including
+`initialize`), it returns [`UnsupportedProtocolVersionError`][version-error] (`-32022`).
+The error lists its supported versions in `error.data.supported`, and the server does
+not switch framing. A server supporting `2026-07-28` without `2025-11-25` rejects legacy
+`initialize` with `-32022` the same way.
+
+#### Clients
+
+A `2027-03-30` client chooses its first message based on whether it also supports older
+revisions:
+
+- **`2027-03-30`-only clients** should skip discovery and send the 24-byte HTTP/2
+  preface and `SETTINGS` directly. They enforce a bounded deadline for the server's
+  complete initial `SETTINGS` frame. If non-HTTP/2 bytes arrive first, the client shuts
+  down the subprocess and reports version incompatibility. If the deadline expires, it
+  shuts down the subprocess and reports a startup timeout.
+- **Multi-version clients** (supporting `2027-03-30` and an older revision) should probe
+  each running server process with `2026-07-28` `server/discover` first. Sending the
+  preface first would block same-pipe fallback to legacy STDIO, and cached results from
+  earlier launches can be stale. If discovery finds no shared revision, the client shuts
+  down the subprocess and reports version incompatibility.
+
+### Switching safely
+
+A clean parser handoff depends on four simple rules:
+
+- **When to switch:** A client can switch at any time between messages, at a **message
+  boundary** (byte zero, or right after a legacy message's trailing `LF` byte). That
+  includes right after discovery or later during stateless `2026-07-28` exchanges.
+  Clients must not send ordinary `2026-07-28` requests unless the server advertised
+  `2026-07-28`.
+- **Drain before sending the preface (client):** Before sending any preface byte, the
+  client finishes reading all pending legacy responses. If legacy `subscriptions/listen`
+  streams are open, the client sends `notifications/cancelled` for each and waits up to
+  a bounded deadline for each closing response. If a stream is still open when that
+  deadline expires, the client stays on legacy STDIO and does not send the preface.
+- **Handoff and validation (server):** The server keeps accepting legacy JSON-RPC until
+  the preface arrives. Before switching parsers, it flushes all pending legacy responses
+  (including trailing `LF` bytes) and preserves any buffered or partial bytes. When
+  buffered bytes could still match either JSON-RPC or the 24-byte preface, the server
+  waits within a bounded read timeout for enough bytes to decide. It validates the full
+  24-byte preface before sending `SETTINGS`.
+- **Failure handling:** After sending the preface, the client waits up to a bounded
+  deadline for the server's initial `SETTINGS` frame. Any invalid or truncated preface,
+  unexpected EOF, or HTTP/2 startup failure ends the connection. The client shuts down
+  the subprocess, and the server closes `stdout` and exits.
+
+## Compatibility and `2025-11-25` fallback
+
+The flowchart below contrasts the existing legacy STDIO handshake with the new HTTP/2
+over STDIO path.
 
 ```mermaid
 flowchart TD
-    subgraph Existing["Stateful/stateless handshake with timeout recovery"]
-        Discover["server/discover using 2026-07-28"] --> Result{"Discovery outcome"}
-        Result -->|Supports 2026-07-28| STDIO["Continue stateless JSON-RPC"]
-        Result -->|Other error or preliminary timeout| Fallback{"Eligible for stateful fallback?"}
-        Fallback -->|Yes| Init["Restart if needed, then initialize using 2025-11"]
-        Fallback -->|No| Wait["Use original discovery result or wait until final deadline"]
-        Init --> Ready["On success send notifications/initialized"]
-        Init -->|"UnsupportedProtocolVersionError (-32022)"| Wait
-        Wait -->|Successful discovery| Result
-        Wait -->|Error or final deadline| Fail["Report startup failure"]
-        Ready --> Stateful["Continue stateful JSON-RPC"]
+    Start{"Client supports<br/>older revisions?"}
+
+    subgraph Existing["Existing legacy STDIO (2026-07-28 / 2025-11-25)"]
+        Discover["server/discover (2026-07-28)"] --> Outcome{"Outcome"}
+        Outcome -->|"2026-07-28"| LegacyStateless["Stateless legacy STDIO<br/>(2026-07-28)"]
+        Outcome -->|"2025-11-25, error, or timeout<br/>(if 2025-11-25 supported)"| Init["Fallback: initialize (2025-11-25)"]
+        Init -->|"Success"| LegacyStateful["Stateful legacy STDIO<br/>(locked to 2025-11-25)"]
     end
-    subgraph HTTP2["New: HTTP/2 handshake"]
-        Preface["Client sends HTTP/2 preface and SETTINGS"] --> Settings["Server sends SETTINGS, both acknowledge"]
-        Settings --> HTTP["Continue using 2027-03 over HTTP/2"]
+
+    subgraph HTTP2["New: HTTP/2 over STDIO (2027-03-30)"]
+        Preface["HTTP/2 handshake"] --> Active["HTTP/2 over STDIO<br/>(2027-03-30)"]
     end
-    Result -->|Supports 2027-03| Preface
+
+    Fail["Shut down subprocess and report failure"]
+
+    Start -->|"Yes"| Discover
+    Start -->|"No (2027-03-30 only)"| Preface
+    Outcome -->|"2027-03-30"| Preface
+    LegacyStateless -.->|"Later upgrade"| Preface
+    Outcome -->|"Modern error or incompatible"| Fail
+    Init -->|"Error or timeout"| Fail
+    Preface -->|"Invalid bytes or timeout"| Fail
+
+    style Existing fill:transparent,stroke:#6b7280,stroke-dasharray:5 5
+    style HTTP2 fill:transparent,stroke:#2563eb,stroke-width:2px
 ```
 
-- **Version error:** [`UnsupportedProtocolVersionError`][version-error] (`-32022`)
-  lists the server's versions in `error.data.supported`. Rejecting the fixed
-  `2026-07-28` discovery probe is a bootstrap incompatibility, not evidence of
-  a stateful server. Report it without falling back to `initialize`. Other
-  recognized stateless-protocol errors also do not trigger stateful fallback.
-- **Stateful fallback:** an unrecognized discovery error can trigger
-  initialization if the client supports 2025-11. A timeout follows the rules
-  below; silence alone does not prove the server is stateful.
-- **Two deadlines:** at a preliminary deadline, the client may send one fallback
-  `initialize` with a different request ID, keeping discovery pending. At a
-  later, fixed final deadline, fail any unfinished startup. Do not extend that
-  deadline when sending fallback or receiving a late response.
-- **Initialization result:** if `initialize` returns `-32022`, use the original
-  discovery result, or keep waiting for it on the same process until the final
-  deadline. Hold discovery responses until initialization resolves. If both
-  requests fail, fail startup. If initialization succeeds, send
-  `notifications/initialized` and continue stateful operation. Late discovery
-  can still inform a later upgrade. Other initialization errors fail startup
-  without sending `notifications/initialized`.
-- **Stateful sessions:** timeout fallback can select an older version on a slow
-  server. A later transport upgrade is allowed, but the proposal still needs to
-  define what happens to the 2025-11 session when switching to stateless 2027-03.
-  Changing framing alone does not define how session state is handled.
-- **Restart scope:** reuse the process when possible. Some stateful servers exit
-  or cannot initialize after discovery; restart them and send `initialize`
-  first. The original discovery request cannot survive a restart. Bound retries
-  and retain an explicit initialization-first option. HTTP/2 negotiation itself
-  does not require a restart.
+Common client and server combinations resolve as follows:
 
-## Failure rules
+| Client supports                          | Server supports                          | Selected     | Outcome                                                 |
+| ---------------------------------------- | ---------------------------------------- | ------------ | ------------------------------------------------------- |
+| `2027-03-30`, `2026-07-28`, `2025-11-25` | `2027-03-30`, `2026-07-28`, `2025-11-25` | `2027-03-30` | Upgrade to HTTP/2 over STDIO after discovery.           |
+| `2027-03-30`, `2026-07-28`, `2025-11-25` | `2027-03-30`                             | `2027-03-30` | Upgrade to HTTP/2 over STDIO after bootstrap discovery. |
+| `2027-03-30`, `2026-07-28`, `2025-11-25` | `2026-07-28`, `2025-11-25`               | `2026-07-28` | Continue stateless legacy STDIO.                        |
+| `2027-03-30`, `2026-07-28`, `2025-11-25` | `2025-11-25`                             | `2025-11-25` | Fall back to `initialize` and lock onto `2025-11-25`.   |
+| `2025-11-25`                             | `2027-03-30`, `2026-07-28`, `2025-11-25` | `2025-11-25` | Send `initialize` directly and stay on `2025-11-25`.    |
+| `2027-03-30`                             | `2027-03-30`                             | `2027-03-30` | Start HTTP/2 over STDIO directly at byte zero.          |
+| `2027-03-30`                             | `2026-07-28`, `2025-11-25`               | None         | Shut down the subprocess and report incompatibility.    |
+| `2025-11-25`                             | `2027-03-30`                             | None         | Server rejects `initialize` with `-32022`.              |
 
-- Query the running process rather than cached discovery. Keep late discovery
-  responses on a live connection; discard results from a failed or replaced
-  connection.
-- Once the client sends any preface bytes, it cannot return to JSON-RPC on those
-  pipes. Invalid or truncated prefaces, EOF, or HTTP/2 startup failure close the
-  connection. Bound discovery and HTTP/2 startup waits.
+When `server/discover` fails or times out, multi-version clients delegate fallback to
+`2026-07-28`'s [`stdio.mdx` Backward Compatibility][stdio-compat] rules. Reusing that
+single-timeout fallback keeps HTTP/2 negotiation scoped to the preface switch. It avoids
+adding overlapping startup RPC logic to every SDK.
 
-## Removing negotiation later
+- **Modern errors stop fallback:** On `-32022` (`UnsupportedProtocolVersionError`),
+  `-32020`, or `MissingRequiredClientCapabilityError`, the server already speaks modern
+  MCP. Clients do not fall back to `initialize`. They shut down the subprocess and
+  report bootstrap incompatibility.
+- **Other errors or timeout:** Clients supporting `2025-11-25` fall back to stateful
+  `initialize`. They reuse the running process when possible, or restart it with bounded
+  retries if the server exited. Clients without `2025-11-25` shut down the subprocess
+  and report startup failure.
+- **Lock-in on `2025-11-25`:** Once `initialize` returns a valid `InitializeResult`
+  selecting `2025-11-25`, both peers stay on `2025-11-25` for the lifetime of the
+  connection. The client must not send an HTTP/2 preface afterward, and the server
+  treats unexpected preface bytes as a framing error instead of switching. Locking onto
+  `2025-11-25` avoids undefined teardown between a stateful session and stateless
+  `2027-03-30`.
 
-A client supporting only 2027-03 can skip JSON-RPC discovery and send the HTTP/2
-preface and SETTINGS immediately. Servers supporting 2027-03 must accept this.
-An older-only server will fail or time out, but the peers have no shared version
-anyway. MCP version selection still happens over HTTP.
+## Phasing out negotiation in the future
 
-Before adoption, validate same-process switching, both response orders during
-fallback, late discovery after initialization succeeds or fails, final deadlines,
-fragmented prefaces, combined reads, and switching after ordinary JSON-RPC
-exchanges in two SDKs.
+Clients that support only `2027-03-30` skip bootstrap discovery and send the HTTP/2
+preface directly at byte zero. Because `2027-03-30` servers accept that path from the
+start, legacy STDIO and bootstrap discovery can enter MCP's formal deprecation timeline
+once ecosystem adoption matures.
 
-[stdio]: https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/stdio#backward-compatibility
+[stdio-compat]: https://github.com/modelcontextprotocol/modelcontextprotocol/blob/046fa30efd374370afb87ef830bd788eac5f217e/docs/specification/draft/basic/transports/stdio.mdx#backward-compatibility
 [versions]: https://modelcontextprotocol.io/specification/2026-07-28/basic/versioning
-[http2]: https://www.rfc-editor.org/rfc/rfc9113.html#section-3.4
+[rfc9113-3.4]: https://www.rfc-editor.org/rfc/rfc9113.html#section-3.4
 [version-error]: https://modelcontextprotocol.io/specification/2026-07-28/schema#unsupportedprotocolversionerror
 [upgrade]: https://www.rfc-editor.org/rfc/rfc9110.html#section-7.8
