@@ -2,9 +2,9 @@
 
 ## Overview
 
- Today, users pick between `stdio` and `streamable-http` in their client configuration.
- On `stdio`, legacy STDIO sends newline-delimited JSON-RPC over those pipes, while
- HTTP/2 over STDIO will send cleartext HTTP/2 frames instead.
+Today, users pick between `stdio` and `streamable-http` in their client configuration.
+On `stdio`, legacy STDIO sends newline-delimited JSON-RPC over `stdin` and `stdout`
+pipes, while HTTP/2 over STDIO will send cleartext HTTP/2 frames instead.
 
 Because the two wire formats are incompatible, both sides need to agree on framing
 before exchanging MCP traffic. In HTTP/2, the client starts by sending a 24-byte
@@ -73,7 +73,8 @@ start in HTTP/2 mode.
 
 ## Recommended decision
 
-The Transport WG voted to keep Option 1: keep `stdio` and negotiate HTTP/2 over STDIO during startup.
+The Transport WG voted to keep Option 1: keep `stdio` and negotiate HTTP/2 over STDIO
+during startup.
 
 Automatic migration is worth the extra startup logic. Asking users to edit
 configurations from `stdio` to `stdio-v2` slows adoption, creates broken configurations
