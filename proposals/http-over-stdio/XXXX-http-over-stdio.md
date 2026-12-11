@@ -94,8 +94,10 @@ when, they appear in all capitals.
 ### Scope, Versioning, and Data Model
 
 Starting in protocol revision `2027-03-30`, HTTP/2 over STDIO **replaces** legacy STDIO
-behavior as the MCP `stdio` transport. Wire messages MUST use full revision identifiers
-(`2025-11-25`, `2026-07-28`, and `2027-03-30`).
+behavior as the MCP `stdio` transport, and `notifications/cancelled` is removed from the
+core protocol (retained only for `2026-07-28` and earlier legacy STDIO in Backward
+Compatibility). Wire messages MUST use full revision identifiers (`2025-11-25`,
+`2026-07-28`, and `2027-03-30`).
 
 This specification uses four terms consistently:
 
@@ -145,21 +147,13 @@ defines the `2027-03-30` `stdio` binding in `SEP-3498`'s format.
    `SETTINGS_ENABLE_PUSH = 0` ([RFC 9113 Section 6.5.2][rfc9113-6.5.2]) in its initial
    `SETTINGS` frame. The server MUST NOT send `PUSH_PROMISE` frames and MUST NOT open
    HTTP/2 streams.
-5. **Concurrency and flow control:**
-   - Only the client opens HTTP/2 streams: one for each in-flight MCP request (including
-     `subscriptions/listen` call). Servers SHOULD allow the client to keep enough
-     streams open concurrently for parallel requests alongside long-lived streams (for
-     example, advertising at least `100` in `SETTINGS_MAX_CONCURRENT_STREAMS`, matching
-     RFC 9113's recommendation). Because active `subscriptions/listen` streams count
-     toward that limit, clients SHOULD keep stream slots available for ordinary requests
-     rather than filling every slot with long-lived streams.
-   - All streams share one connection-level flow-control window ([RFC 9113 Section
-     6.9][rfc9113-6.9]). To prevent one slow or unread stream from blocking unrelated
-     requests, receivers MUST send connection-level `WINDOW_UPDATE` frames as soon as
-     `DATA` frames are read from the pipe, even before the application consumes that
-     stream. Receivers MAY withhold stream-level `WINDOW_UPDATE` frames to apply
-     backpressure to a slow stream, MUST bound per-stream buffering, and MAY reset a
-     stream with `RST_STREAM` if its buffer limit is exceeded.
+5. **Concurrency:** Only the client opens HTTP/2 streams: one for each in-flight MCP
+   request (including `subscriptions/listen` calls). Servers SHOULD allow the client to
+   keep enough streams open concurrently for parallel requests alongside long-lived
+   streams (for example, advertising at least `100` in `SETTINGS_MAX_CONCURRENT_STREAMS`,
+   matching RFC 9113's recommendation). Because active `subscriptions/listen` streams
+   count toward that limit, clients SHOULD keep stream slots available for ordinary
+   requests rather than filling every slot with long-lived streams.
 6. **Request target and HTTP methods:**
    - Clients MUST send every request as an HTTP `POST` to `http://mcp.stdio.invalid/`,
      and servers MUST accept it. On the HTTP/2 wire, this sets `:method = POST`,
@@ -366,8 +360,12 @@ DATA (stream 1, END_STREAM)
      (`SEP-3498`). While the stream state permits it, the client cancels an in-flight
      request or an active `subscriptions/listen` stream by sending `RST_STREAM` with
      error code `CANCEL` (`0x8`, [RFC 9113 Section 6.4][rfc9113-6.4]).
-   - **Prohibited legacy notifications:** Clients and servers MUST NOT send legacy
-     `notifications/cancelled` over HTTP/2. Neither peer sends `SEP-3498`'s optional
+   - **Removal of `notifications/cancelled`:** Because both `streamable-http` and
+     HTTP/2 over STDIO cancel requests by closing the HTTP stream,
+     `notifications/cancelled` is removed from `2027-03-30` (moving to legacy STDIO
+     backward compatibility in `basic/patterns/cancellation.mdx` and
+     `basic/transports/stdio.mdx`). Clients and servers MUST NOT send
+     `notifications/cancelled` over HTTP/2, and neither peer sends `SEP-3498`'s optional
      cancellation `reason` on the wire.
    - **Server handling of cancellation:** Upon receiving `RST_STREAM`, the server SHOULD
      stop work on that request as soon as practical (matching `streamable-http`) and
@@ -375,42 +373,26 @@ DATA (stream 1, END_STREAM)
      abruptly abort an open stream without a JSON-RPC error response, it resets the
      stream with an appropriate HTTP/2 error code (such as `INTERNAL_ERROR` or
      `REFUSED_STREAM`).
-   - **In-flight frame processing ([RFC 9113 Section 5.1][rfc9113-5.1]):** Any peer that
-     sends `RST_STREAM` MUST minimally process frames that were already in flight on
-     that stream before discarding them. It MUST update HPACK dynamic table state for
-     incoming `HEADERS` or `CONTINUATION` frames and count incoming `DATA` bytes against
-     the connection flow-control window.
-   - **Application race rule:** Do not send `RST_STREAM` after the HTTP/2 stream is
-     already closed. At the application layer, if the client has already accepted a
-     complete final response before local cancellation took effect, that response wins.
-     Otherwise, local cancellation wins and any later response bytes on that stream MUST
-     NOT be delivered to the application.
-4. **Stream errors versus connection errors:** A single-stream `RST_STREAM` affects only
-   that stream and MUST NOT terminate other active streams or the subprocess. A
-   connection-level `GOAWAY` frame or pipe EOF affects the entire connection.
 
 #### Process Lifecycle and Failure Handling
 
 1. **Graceful client shutdown:** Closing `stdin` (EOF) is the primary, portable graceful
    shutdown signal for local `stdio` servers. To shut down cleanly, the client SHOULD:
-   1. Stop admitting new local MCP requests.
-   2. Optionally send a client `GOAWAY` frame ([RFC 9113 Section 6.8][rfc9113-6.8]) with
-      `last_stream_id = 0` and error code `NO_ERROR` (`0x0`) as an advisory drain
-      notice, then wait up to a bounded drain timeout for active streams to finish.
-   3. Cancel any remaining active streams with `RST_STREAM` (`CANCEL`) and close the
+   1. Stop admitting new local MCP requests and optionally wait up to a bounded drain
+      timeout for active streams to finish.
+   2. Cancel any remaining active streams with `RST_STREAM` (`CANCEL`) and close the
       server's `stdin`.
-   4. Wait up to a bounded exit timeout for the subprocess to exit. If the server does
+   3. Wait up to a bounded exit timeout for the subprocess to exit. If the server does
       not exit in time, forcibly terminate it using the OS mechanism (`SIGTERM` followed
       by `SIGKILL` on POSIX, or `TerminateProcess` / Job Objects on Windows).
-   5. Continue processing HTTP/2 frames on `stdout` and reading `stderr` (even if
-      discarding bytes when `stderr` is piped) throughout shutdown until the subprocess
-      exits so full OS pipe buffers cannot deadlock shutdown.
+   4. Keep reading (or draining) `stdout` and any piped `stderr` until the subprocess
+      exits. If the client stops reading while waiting for exit, a server flushing final
+      responses or shutdown logs can block on a full OS pipe buffer.
 2. **Graceful server shutdown:** To initiate shutdown, the server SHOULD follow RFC
    9113's graceful `GOAWAY` pattern: send `GOAWAY` (`NO_ERROR`) advertising the highest
    client stream ID it might process, finish or reset active streams, close `stdout`,
-   and exit cleanly. When the server receives `stdin` EOF (with or without a prior
-   client `GOAWAY`), the server MUST finish or reset remaining streams and exit
-   promptly.
+   and exit cleanly. When the server receives `stdin` EOF, it MUST finish or reset
+   remaining streams and exit promptly.
 3. **Retry safety ([RFC 9113 Sections 6.8 and 8.7][rfc9113-8.7]):** Only a
    **server-sent** `GOAWAY` (with `last_stream_id` set to the highest client stream the
    server might have passed to application handling) or a server-sent `RST_STREAM` with
@@ -552,11 +534,12 @@ When `server/discover` fails or times out, multi-version clients follow the exis
   the stateful `initialize` handshake (reusing the running process when possible, or
   restarting with bounded retries if the server exited). Clients without `2025-11-25`
   support shut down the subprocess and report startup failure.
-- **Mutual lock-in on `2025-11-25`:** Once `initialize` returns a valid
-  `InitializeResult` selecting `2025-11-25`, both peers stay on stateful `2025-11-25`
-  for the connection's lifetime: the client MUST NOT send an HTTP/2 preface afterward,
-  and the server MUST treat unexpected preface bytes as a framing error and MUST NOT
-  switch.
+- **Startup-only upgrade:** Upgrade to HTTP/2 happens only at startup (directly at byte
+  zero, or immediately after the startup `server/discover` probe returns `2027-03-30` in
+  `DiscoverResult` or `-32022`). Once a connection proceeds on legacy STDIO
+  (`2026-07-28` or `2025-11-25`), both peers stay on legacy STDIO for the connection's
+  lifetime: the client MUST NOT send an HTTP/2 preface afterward, and the server MUST
+  treat unexpected preface bytes as a framing error and MUST NOT switch.
 - **No standardized override:** This SEP does not standardize an environment variable or
   flag to force legacy STDIO or direct HTTP/2; any diagnostic or `initialize`-first
   override is implementation-defined.
@@ -574,10 +557,12 @@ framing without HTTP status codes, streaming bodies, or flow control. See
 [Compare HTTP over STDIO communication channels](communication-channel-decision.md) for
 the full evaluation.
 
-The WG also considered HTTP/3 over QUIC (Oct 9, 2026 meeting) and rejected it. Local
-`stdin` and `stdout` pipes already provide a reliable, ordered byte stream without TCP.
-Adding QUIC introduces unnecessary transport machinery and native library dependencies
-(such as `MsQuic`), even though stream-multiplexing efforts such as IETF QUIC-Mux exist.
+The WG also considered HTTP/3 over QUIC (Oct 9, 2026 meeting) and rejected it. QUIC
+mandates TLS with no cleartext option, and requiring TLS certificate provisioning for
+local subprocess communication would be a major barrier to adoption. Local `stdin` and
+`stdout` pipes already provide a reliable, ordered byte stream without TCP, and adding
+QUIC introduces unnecessary transport machinery and native library dependencies (such as
+`MsQuic`), even though stream-multiplexing efforts such as IETF QUIC-Mux exist.
 
 ### Why `POST http://mcp.stdio.invalid/`
 
@@ -623,10 +608,9 @@ URL. Pinning `POST http://mcp.stdio.invalid/` keeps every client and server alig
 - **One-way switching:** Returning from binary HTTP/2 framing to newline-delimited
   JSON-RPC on raw pipes would create ambiguous parser states. Making the switch
   irreversible keeps framing transitions clean.
-- **Startup upgrade and lock-in on `2025-11-25`:** Upgrading right after startup
-  discovery avoids mid-session subscription teardown, and locking a connection onto
-  `2025-11-25` once `initialize` succeeds avoids undefined session teardown when mixing
-  stateful and stateless revisions.
+- **Startup-only upgrade:** Restricting the HTTP/2 switch to startup (directly at byte
+  zero, or immediately after the startup `server/discover` probe) gives both peers one
+  simple rule and avoids mid-session framing switches or stateful session teardown.
 
 ## Backward Compatibility
 
@@ -638,9 +622,9 @@ incompatibility reporting — follows the rules in
 ### Client Configurations and Legacy Mapping
 
 Existing `stdio` client configurations remain valid without user edits. Legacy STDIO
-framing, metadata, and cancellation rules remain documented in `SEP-3498`'s `stdio`
-section and in the Backward Compatibility section of `basic/transports/stdio.mdx` for
-revisions `2026-07-28` and earlier.
+framing, metadata, and `notifications/cancelled` rules remain documented in `SEP-3498`'s
+`stdio` section and in the Backward Compatibility sections of `basic/transports/stdio.mdx`
+and `basic/patterns/cancellation.mdx` for revisions `2026-07-28` and earlier.
 
 ### Migration and Deprecation Path
 
@@ -707,20 +691,18 @@ traceability file must cover:
 4. **Framing switch and parser handoff:** Upgrade after `DiscoverResult` (multi-version
    server) and after `-32022` (`2027-03-30`-only server), including fragmented prefaces
    and coalesced reads.
-5. **Concurrency and flow control:** Concurrent short requests completing alongside an
-   unread `subscriptions/listen` stream that exhausts its stream window, without
-   starving the connection window or stream slots.
+5. **Concurrency:** Concurrent short requests completing alongside an active
+   `subscriptions/listen` stream without starving stream slots.
 6. **Completion versus cancellation:** Normal response and graceful
    `SubscriptionsListenResult` completion (`END_STREAM`), client `RST_STREAM`
-   (`CANCEL`), HPACK and connection-window continuity after reset, and
-   completion-versus-cancellation races.
+   (`CANCEL`), and rejection of legacy `notifications/cancelled` over HTTP/2.
 7. **Legacy fallback:** Unrecognized discovery errors (`-32601`, `-32602`), discovery
    timeout fallback, `-32022` upgrade and incompatibility handling without fallback,
-   other modern-error non-fallback (`-32020`), and mutual lock-in onto `2025-11-25` after
-   `initialize` succeeds.
-8. **Lifecycle and failures:** Graceful shutdown via `stdin` EOF (with and without
-   client `GOAWAY`), `stdout` and `stderr` draining, server `GOAWAY` `last_stream_id`
-   and `REFUSED_STREAM` retry safety, unexpected EOF, and malformed preface rejection.
+   other modern-error non-fallback (`-32020`), and rejecting HTTP/2 prefaces once a
+   connection has proceeded on legacy STDIO.
+8. **Lifecycle and failures:** Graceful shutdown via `stdin` EOF, `stdout` and `stderr`
+   draining, server `GOAWAY` `last_stream_id` and `REFUSED_STREAM` retry safety,
+   unexpected EOF, and malformed preface rejection.
 9. **`stderr` isolation:** Verifying that UTF-8 `stderr` output during startup
    negotiation and HTTP/2 operation does not interfere with protocol traffic or trigger
    false errors.
@@ -730,11 +712,8 @@ traceability file must cover:
 [rfc8174]: https://www.rfc-editor.org/rfc/rfc8174.html
 [rfc9113]: https://www.rfc-editor.org/rfc/rfc9113.html
 [rfc9113-3.4]: https://www.rfc-editor.org/rfc/rfc9113.html#section-3.4
-[rfc9113-5.1]: https://www.rfc-editor.org/rfc/rfc9113.html#section-5.1
 [rfc9113-6.4]: https://www.rfc-editor.org/rfc/rfc9113.html#section-6.4
 [rfc9113-6.5.2]: https://www.rfc-editor.org/rfc/rfc9113.html#section-6.5.2
-[rfc9113-6.8]: https://www.rfc-editor.org/rfc/rfc9113.html#section-6.8
-[rfc9113-6.9]: https://www.rfc-editor.org/rfc/rfc9113.html#section-6.9
 [rfc9113-8.3.1]: https://www.rfc-editor.org/rfc/rfc9113.html#section-8.3.1
 [rfc9113-8.7]: https://www.rfc-editor.org/rfc/rfc9113.html#section-8.7
 [sep-3498]: https://github.com/modelcontextprotocol/modelcontextprotocol/pull/3498
