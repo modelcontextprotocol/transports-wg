@@ -44,7 +44,7 @@ negotiation remain out of scope.
 | Custom transport        | Any transport binding or carrier outside the standard transports. Examples include alternative wire protocols (gRPC, AMQP, SLIM), in-process or platform-native RPC channels, and breaking transport-level security profiles (such as mandatory mTLS or request signing). |
 | Transport specification | A document defining how a transport maps the SEP-3498 data model and transport operations onto a specific carrier or wire format.                                                                                                                                         |
 | Data Model              | The transport-neutral message types (`MCPRequest`, `MCPNotification`, `MCPResponse`, `MCPErrorResponse`) defined by [SEP-3498](https://github.com/modelcontextprotocol/modelcontextprotocol/pull/3498).                                                                   |
-| Exchange                | One client-initiated `MCPRequest` paired with zero or more correlated server-to-client `MCPNotification` messages, an optional cancellation or termination signal, and at most one terminal `MCPResponse` or `MCPErrorResponse`.                                          |
+| Exchange                | One client-initiated `MCPRequest` paired with zero or more correlated server-to-client `MCPNotification` messages, an optional cancellation or termination signal, and at most one terminal `MCPResponse` or `MCPErrorResponse`. Covers both unary request/response calls and multi-notification server-streaming patterns (matching SEP-3498). |
 | Transport interface     | The public SDK interface (`SEP-2598`) that lets applications and host frameworks inject a transport implementation without modifying SDK protocol logic.                                                                                                                  |
 | Protocol extension      | A [SEP-2133](https://github.com/modelcontextprotocol/modelcontextprotocol/blob/main/seps/2133-extensions.md) specification that adds optional capabilities, methods, or behavior within an established transport without breaking baseline connectivity.                  |
 | SDK extension point     | A public SDK API defined by [SEP-3371](https://github.com/modelcontextprotocol/modelcontextprotocol/pull/3371) (and expanded by this SEP) so external packages can extend SDK behavior without forking.                                                                   |
@@ -104,10 +104,11 @@ not change:
   expose native same-worker RPC bindings for internal calls while keeping Streamable
   HTTP at external boundaries. In-memory transports let tests and embedded agents run
   the full SDK protocol stack without starting a subprocess or network listener.
-- **Alternate HTTP stacks:** Teams adopting HTTP/3 or custom stacks such as Envoy Mobile
-  need to inject an alternate HTTP client or server stack. A replaceable transport
-  interface supports those stacks without forcing native QUIC dependencies (such as
-  `MsQuic`) into every core SDK.
+- **Alternate HTTP stacks:** Default SDK HTTP libraries do not all support HTTP/2,
+  HTTP/3, or custom engines such as Envoy Mobile, and most languages lack a single
+  pluggable HTTP client interface across those stacks. A replaceable transport interface
+  lets teams swap in an alternate HTTP stack without forcing native QUIC dependencies
+  (such as `MsQuic`) or a separate HTTP-client abstraction into every core SDK.
 
 ### Fundamentally Breaking Transport and Authentication Requirements
 
@@ -285,8 +286,9 @@ they meet the contract below.
   delivers one `MCPRequest`, allows correlated notifications, observes client
   cancellation, and emits at most one terminal `MCPResponse` or `MCPErrorResponse`.
 - **Concurrency and lifecycle:** Both roles **MUST** support concurrent in-flight
-  exchanges (such as long-lived subscriptions alongside unary calls). Stateful
-  transports and standalone listeners **SHOULD** support clean shutdown (`close`).
+  exchanges (for example, if a transport supports long-lived subscriptions, they must be
+  able to run alongside unary calls). Stateful transports and standalone listeners
+  **SHOULD** support clean shutdown (`close`).
 - **Trusted peer context:** Server dispatch **MUST** let an authenticating transport
   attach verified peer identity to a trusted per-exchange context (such as Go
   `context.Context`, TypeScript request `extra`, or C# `ClaimsPrincipal`), strictly
@@ -434,32 +436,37 @@ When this SEP is adopted, it updates these specification and governance pages:
 
 ### Frequently Asked Questions
 
-#### 1. Will this cause transport proliferation and fragmentation?
+#### 1. Will this cause transport proliferation and ecosystem fragmentation?
 
-Transport proliferation has already occurred across languages and infrastructure stacks
-(gRPC, AMQP, SLIM, Cloudflare RPC, SSH, and SigV4 proxies). Endpoint reachability is
-distinct from semantic fragmentation: an HTTP-only client already cannot connect to an
-mTLS-only or gRPC-only internal server. Servers meant for general or public clients
-should continue to expose Streamable HTTP, while enterprise deployments select custom
+Widespread transport proliferation already exists across languages and infrastructure
+stacks, with existing implementations for gRPC, AMQP, SLIM, Cloudflare RPC, SSH, and
+SigV4 proxies. When standard transports do not fit an environment, teams build outside
+MCP or diverge from the core specification. For example, WebMCP has diverged widely from
+core MCP to fit browser environments. Servers meant for general or public clients should
+continue to expose Streamable HTTP, while specialized deployments select custom
 transports out-of-band.
 
-Without a shared SDK contract, each custom transport decides independently which MCP
-concepts to preserve, omit, or reinterpret. Standardizing on a SEP-3498 transport
-interface **reduces semantic fragmentation** by removing the pressure to fork SDKs or
-invent MCP dialects, while future-proofing SDKs for HTTP over `stdio` and HTTP/3.
+Making the transport interface pluggable **reduces ecosystem fragmentation**. It sets
+consistent constraints for custom transports and gives divergent efforts like WebMCP a
+path to converge on core MCP. It also motivates transport stakeholders to contribute
+upstream rather than maintain forks, provides a mechanism for conformance and protocol
+testing, and future-proofs SDKs for evolutions such as HTTP over `stdio` and HTTP/3.
 
 #### 2. What is the burden on Tier 1 SDK maintainers, and why require a `MUST`?
 
-Tier 1 SDKs maintain only the standard transports and the public transport interface.
-Custom transports ship as independent packages and never affect SDK conformance tiering.
+Many Tier 1 SDKs already maintain a public transport interface, and they continue to
+maintain only the standard transports and that interface. Custom transports ship as
+independent packages and never affect SDK conformance tiering. While adapting or
+migrating to the SEP-3498 interface takes some initial effort, that work is modest and
+significantly reduces future breaking changes as transports evolve (for example, by
+reducing duplication between JSON-RPC payloads and headers).
+
 Stable Tier 1 SDKs (`>= 1.0.0`) are grandfathered until their next breaking major
 release (see [SDK Tiering and Grandfathering Policy](#sdk-tiering-and-grandfathering-policy)),
 many can adopt the interface additively in a minor release, and outcome-based rules keep
-APIs idiomatic across languages.
-
-A Tier 1 `MUST` is needed because informal guidance has already produced private or
-inconsistent interfaces (`core-internal` in TypeScript, `_transport.py` in Python),
-blocking portable third-party transport packages.
+APIs idiomatic across languages. A Tier 1 `MUST` is needed because informal guidance has
+already produced private or inconsistent interfaces (`core-internal` in TypeScript,
+`_transport.py` in Python), blocking portable third-party transport packages.
 
 #### 3. Why can't custom auth (mTLS, SigV4) use SEP-2133 extensions or HTTP middleware?
 
