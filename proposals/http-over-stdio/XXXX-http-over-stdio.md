@@ -99,7 +99,7 @@ core protocol (retained only for `2026-07-28` and earlier legacy STDIO in Backwa
 Compatibility). Wire messages MUST use full revision identifiers (`2025-11-25`,
 `2026-07-28`, and `2027-03-30`).
 
-This specification uses four terms consistently:
+This specification uses three terms consistently:
 
 - **Legacy STDIO:** Existing, newline-delimited JSON-RPC over `stdin` and `stdout`, as
   defined for protocol revisions `2026-07-28` and earlier.
@@ -107,8 +107,6 @@ This specification uses four terms consistently:
   `stdin` and `stdout`, with MCP metadata in HTTP headers.
 - **Discovery probe:** The `server/discover` request sent over legacy STDIO using
   `2026-07-28` so multi-version peers can determine mutually supported revisions.
-- **Message boundary:** A point on `stdin` immediately after the trailing `LF` (`0x0A`)
-  byte of a complete legacy JSON-RPC message, or byte zero before any message is sent.
 
 This SEP depends on the transport-independent data model in [SEP-3498: Separating Data
 Model from Transport Representation][sep-3498]. The **Transport Specification** below
@@ -432,9 +430,19 @@ frame), the server MUST NOT write unsolicited bytes to `stdout`.
 
 #### Server Startup
 
-Every server supporting `2027-03-30` MUST accept a 24-byte HTTP/2 client connection
-preface starting at byte zero on `stdin`. How it responds to legacy JSON-RPC requests
-depends on whether it also supports older revisions:
+Every server supporting `2027-03-30` MUST listen on `stdin` for a 24-byte HTTP/2 client
+connection preface at two points only:
+
+1. **Byte zero** (before any legacy JSON-RPC message arrives).
+2. **Immediately after the first valid legacy JSON-RPC request** (after its trailing
+   `LF`, `0x0A`, before any second legacy message arrives).
+
+Once a second legacy JSON-RPC message arrives, the server stops listening for an HTTP/2
+preface and MUST NOT switch to HTTP/2 afterward (multi-version servers remain on legacy
+STDIO for the connection's lifetime).
+
+How a server responds to legacy JSON-RPC requests depends on whether it also supports
+older revisions:
 
 - **`2027-03-30`-only servers:** MUST reject any legacy JSON-RPC request (including
   `server/discover` and `initialize`) with
@@ -495,23 +503,23 @@ flowchart TD
 ```
 
 There is no separate upgrade RPC. Advertising `2027-03-30` in `supportedVersions` (on a
-`DiscoverResult`) or `error.data.supported` (on `-32022`) commits the server to
-accepting the HTTP/2 preface at the next JSON-RPC message boundary, and sending the
-preface commits the switch.
+`DiscoverResult`) or `error.data.supported` (on `-32022`) in response to the first valid
+legacy JSON-RPC request commits the server to accepting the HTTP/2 preface immediately
+after that request, and sending the preface commits the switch.
 
 #### Switching from Legacy STDIO to HTTP/2
 
 1. **Client readiness:** Before sending any byte of the HTTP/2 preface, the client MUST
-   finish consuming the discovery probe response (and any other pending legacy
-   responses). After sending the preface, the client MUST enforce a bounded deadline for
-   the server's initial `SETTINGS` frame.
-2. **Server handoff and preface check:** The server MUST flush all pending legacy
-   JSON-RPC responses (including trailing `LF` bytes) before switching parsers and
-   preserve buffered or partial bytes across handoff. When buffered bytes at a message
-   boundary could still match either JSON-RPC or the 24-byte preface, the server MUST
-   wait for enough bytes (within a bounded read timeout) and validate the complete
-   24-byte preface before sending `SETTINGS`; if bytes match neither, the server MUST
-   close `stdout` and exit.
+   finish consuming the response to its initial discovery probe and MUST NOT send a
+   second legacy JSON-RPC message first. After sending the preface, the client MUST
+   enforce a bounded deadline for the server's initial `SETTINGS` frame.
+2. **Server handoff and preface check:** The server MUST flush the pending legacy
+   JSON-RPC response (including its trailing `LF` byte) before switching parsers and
+   preserve buffered or partial bytes across handoff. At byte zero or immediately after
+   the first valid legacy JSON-RPC request, when buffered bytes could still match either
+   JSON-RPC or the 24-byte preface, the server MUST wait for enough bytes (within a
+   bounded read timeout) and validate the complete 24-byte preface before sending
+   `SETTINGS`; if bytes match neither, the server MUST close `stdout` and exit.
 3. **One-way switch:** Once the client sends any byte of the preface, clients and
    servers MUST NOT return to legacy STDIO on those pipes (the server MAY only finish
    flushing legacy responses already pending before the switch). Any preface error,
@@ -534,12 +542,13 @@ When `server/discover` fails or times out, multi-version clients follow the exis
   the stateful `initialize` handshake (reusing the running process when possible, or
   restarting with bounded retries if the server exited). Clients without `2025-11-25`
   support shut down the subprocess and report startup failure.
-- **Startup-only upgrade:** Upgrade to HTTP/2 happens only at startup (directly at byte
-  zero, or immediately after the startup `server/discover` probe returns `2027-03-30` in
-  `DiscoverResult` or `-32022`). Once a connection proceeds on legacy STDIO
-  (`2026-07-28` or `2025-11-25`), both peers stay on legacy STDIO for the connection's
-  lifetime: the client MUST NOT send an HTTP/2 preface afterward, and the server MUST
-  treat unexpected preface bytes as a framing error and MUST NOT switch.
+- **Startup-only upgrade:** Servers only listen for an HTTP/2 preface at byte zero or
+  immediately after the first valid legacy JSON-RPC request (the startup
+  `server/discover` probe). Once a second legacy JSON-RPC message is sent (for example,
+  continuing on `2026-07-28` or falling back to `2025-11-25` `initialize`), both peers
+  stay on legacy STDIO for the connection's lifetime: the client MUST NOT send an HTTP/2
+  preface afterward, and the server MUST treat unexpected preface bytes as a framing
+  error and MUST NOT switch.
 - **No standardized override:** This SEP does not standardize an environment variable or
   flag to force legacy STDIO or direct HTTP/2; any diagnostic or `initialize`-first
   override is implementation-defined.
@@ -608,9 +617,11 @@ URL. Pinning `POST http://mcp.stdio.invalid/` keeps every client and server alig
 - **One-way switching:** Returning from binary HTTP/2 framing to newline-delimited
   JSON-RPC on raw pipes would create ambiguous parser states. Making the switch
   irreversible keeps framing transitions clean.
-- **Startup-only upgrade:** Restricting the HTTP/2 switch to startup (directly at byte
-  zero, or immediately after the startup `server/discover` probe) gives both peers one
-  simple rule and avoids mid-session framing switches or stateful session teardown.
+- **Startup-only upgrade:** Requiring servers to listen for the HTTP/2 preface only at
+  byte zero and immediately after the first valid legacy JSON-RPC request keeps the
+  server parser simple (a single check after the first request before handing off
+  permanently to legacy STDIO) and avoids mid-session framing switches or stateful
+  session teardown.
 
 ## Backward Compatibility
 
@@ -699,7 +710,7 @@ traceability file must cover:
 7. **Legacy fallback:** Unrecognized discovery errors (`-32601`, `-32602`), discovery
    timeout fallback, `-32022` upgrade and incompatibility handling without fallback,
    other modern-error non-fallback (`-32020`), and rejecting HTTP/2 prefaces once a
-   connection has proceeded on legacy STDIO.
+   second legacy JSON-RPC message has been sent.
 8. **Lifecycle and failures:** Graceful shutdown via `stdin` EOF, `stdout` and `stderr`
    draining, server `GOAWAY` `last_stream_id` and `REFUSED_STREAM` retry safety,
    unexpected EOF, and malformed preface rejection.
