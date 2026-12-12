@@ -1,0 +1,857 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MCP primitive versioning: one request, two definitions</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400;1,6..72,500&family=Schibsted+Grotesk:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+:root{
+  --page:#F1F2F4; --sheet:#FFFFFF; --ink:#161A23; --ink2:#3A404D; --mute:#6A7080; --faint:#A3A8B3;
+  --rule:#E3E5EA; --rule2:#CDD1D9;
+  --carbon:#2F3E9E; --carbon-t:#ECEEFA; --carbon-l:#C5CBEE;
+  --live:#4A5160; --live-t:#F5F6F8;
+  --drift:#B0175E; --drift-t:#FBE9F1; --drift-l:#F0B9D2;
+  --serif:"Newsreader","Iowan Old Style",Georgia,serif;
+  --sans:"Schibsted Grotesk",ui-sans-serif,system-ui,"Segoe UI",sans-serif;
+  --mono:"JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+}
+*{box-sizing:border-box}
+html{background:var(--page);scrollbar-gutter:stable}
+body{margin:0;color:var(--ink);font:15px/1.5 var(--sans);-webkit-font-smoothing:antialiased}
+code,pre{font-family:var(--mono)}
+code{font-size:.86em;background:var(--live-t);border-radius:3px;padding:0 .25em}
+button{font:inherit;color:inherit;cursor:pointer;background:none;border:0;padding:0}
+:focus-visible{outline:2px solid var(--carbon);outline-offset:2px;border-radius:4px}
+.wrap{max-width:1400px;margin:0 auto;padding:40px 36px 56px}
+
+/* ---- masthead ---- */
+.mast{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:32px;align-items:end}
+.mast h1{font:500 40px/1.1 var(--serif);letter-spacing:-.015em;margin:0}
+.mast .lede{font:400 19px/1.5 var(--serif);color:var(--ink2);margin:14px 0 0;max-width:40em}
+.mast .src{font-size:13px;color:var(--mute);text-align:right;line-height:1.6}
+.key{display:flex;gap:18px;font-size:13px;color:var(--ink2);justify-content:flex-end;padding-bottom:6px}
+.key span{display:inline-flex;align-items:center;gap:7px}
+.key i{width:11px;height:11px;border-radius:2px;display:inline-block}
+.key .kc{background:var(--carbon)}.key .ks{background:var(--live)}.key .kd{background:var(--drift)}
+
+/* ---- scenario index ---- */
+.scen{display:flex;flex-wrap:wrap;gap:2px 28px;margin:26px 0 0;padding:0 2px;border-bottom:1px solid var(--rule2)}
+.scen button{position:relative;padding:10px 0 12px;font:500 15px var(--sans);color:var(--mute)}
+.scen button:hover{color:var(--ink)}
+.scen button[aria-selected="true"]{color:var(--ink);font-weight:600}
+.scen button[aria-selected="true"]::after{content:"";position:absolute;left:0;right:0;bottom:-1px;height:3px;background:var(--ink);border-radius:2px 2px 0 0}
+
+/* ---- sheet ---- */
+.sheet{display:grid;grid-template-columns:384px minmax(0,1fr);background:var(--sheet);border-radius:0 0 14px 14px;box-shadow:0 1px 0 var(--rule2),0 18px 40px -28px rgba(22,26,35,.35)}
+
+/* story column */
+.story{padding:30px 30px 30px 32px;border-right:1px solid var(--rule)}
+.story h2{font:500 30px/1.15 var(--serif);margin:0;letter-spacing:-.01em}
+.thesis{font:400 17px/1.5 var(--serif);color:var(--ink2);margin:10px 0 0}
+.modes{display:flex;gap:6px;margin-top:18px}
+.modes[hidden]{display:none}
+.mode{flex:1;border:1px solid var(--rule2);border-radius:8px;padding:7px 10px;font-size:13px;line-height:1.3;color:var(--ink2);text-align:left}
+.mode[aria-pressed="true"]{border-color:var(--ink);background:var(--ink);color:#fff}
+.ctrl{display:flex;align-items:center;gap:8px;margin-top:22px;padding-bottom:16px;border-bottom:1px solid var(--rule)}
+.btn{height:34px;padding:0 13px;border:1px solid var(--rule2);border-radius:8px;font-size:13.5px;font-weight:500;color:var(--ink2);display:inline-flex;align-items:center;gap:6px}
+.btn:hover:not(:disabled){border-color:var(--ink2);color:var(--ink)}
+.btn:disabled{opacity:.35;cursor:default}
+.btn.play{background:var(--ink);border-color:var(--ink);color:#fff;min-width:84px;justify-content:center}
+.btn.play:hover:not(:disabled){color:#fff}
+.btn svg{flex:none}
+.ctrl .pos{margin-left:auto;white-space:nowrap;font-size:13px;color:var(--mute);font-variant-numeric:tabular-nums}
+
+.steps{list-style:none;margin:6px 0 0;padding:0;position:relative}
+.steps li{position:relative;display:grid;grid-template-columns:28px minmax(0,1fr);gap:12px;padding:12px 8px 12px 0;cursor:pointer;border-radius:8px}
+.steps li::before{content:"";position:absolute;left:13.5px;top:36px;bottom:-10px;width:1px;background:var(--rule2)}
+.steps li:last-child::before{display:none}
+.steps .n{width:28px;height:28px;border-radius:50%;border:1px solid var(--rule2);background:var(--sheet);display:grid;place-items:center;font:600 13px var(--sans);color:var(--mute);position:relative;z-index:1;transition:background .25s,color .25s,border-color .25s}
+.steps .c{font:400 16px/1.5 var(--serif);color:var(--ink2);transition:color .25s}
+.steps .c code{font-size:.8em}
+.steps li.done .n{border-color:var(--ink2);color:var(--ink2)}
+.steps li.cur .n{background:var(--ink);border-color:var(--ink);color:#fff}
+.steps li.cur .c{color:var(--ink)}
+.steps li.future .c{color:var(--faint)}
+.steps li.future .c code{background:none}
+.steps li.future .n{color:var(--faint);border-color:var(--rule)}
+.steps li.end.cur .n{background:var(--drift);border-color:var(--drift)}
+.steps li:hover .c{color:var(--ink)}
+.says{display:block;margin:2px 0 8px;padding:6px 12px 7px;border-left:3px solid var(--carbon);background:var(--carbon-t);border-radius:0 8px 8px 0;font:italic 500 18px/1.35 var(--serif);color:var(--carbon)}
+li.future .says{color:var(--faint);background:var(--live-t);border-color:var(--rule2)}
+.design{margin:18px 0 0;padding:10px 12px;border-left:2px solid var(--rule2);background:var(--live-t);border-radius:0 6px 6px 0;font-size:13px;line-height:1.5;color:var(--ink2)}
+.design b{display:block;font-size:11.5px;font-weight:600;text-transform:uppercase;letter-spacing:.04em;color:var(--mute);margin-bottom:2px}
+.foot{margin-top:16px;font-size:12.5px;color:var(--mute);line-height:1.7}
+kbd{font:11px var(--mono);border:1px solid var(--rule2);border-bottom-width:2px;border-radius:4px;padding:0 4px;color:var(--ink2)}
+
+/* stage column */
+.stage{padding:30px 32px 28px;min-width:0}
+
+/* verdict: the one loud element */
+.verdict{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:stretch;border-radius:12px;overflow:hidden;border:1px solid var(--rule)}
+.vside{padding:18px 22px 20px;min-width:0;transition:background .4s}
+.vside.cl{background:var(--carbon-t)}
+.vside.sv{background:var(--drift-t);text-align:right}
+.vk{font-size:13px;font-weight:500;color:var(--mute)}
+.vside.cl .vk{color:var(--carbon)}
+.vside.sv .vk{color:var(--drift)}
+.vv{font:500 32px/1.1 var(--serif);letter-spacing:-.01em;margin-top:6px}
+.vv.long{font-size:26px}
+.vside.cl .vv{color:var(--carbon)}
+.vside.sv .vv{color:var(--drift)}
+.vmid{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;padding:14px 26px;background:var(--sheet);text-align:center}
+.vmid .vk{color:var(--mute)}
+.vmid .req{font:500 14px var(--mono);color:var(--ink);background:var(--live-t);border:1px solid var(--rule2);border-radius:7px;padding:6px 10px;white-space:nowrap;position:relative}
+.vmid .req::before,.vmid .req::after{content:"";position:absolute;top:50%;width:26px;border-top:1.5px solid var(--rule2)}
+.vmid .req::before{right:100%}.vmid .req::after{left:100%}
+.vmid .vs{font-size:12.5px;color:var(--mute)}
+.vmid .vs.bad{color:var(--drift);font-weight:600}
+.verdict.pending .vside{background:var(--live-t)}
+.verdict.pending .vside .vk{color:var(--mute)}
+.verdict.pending .vv{color:var(--faint)}
+.verdict.pending .req{color:var(--faint);border-style:dashed}
+
+/* world: client | wire | server */
+.world{display:grid;grid-template-columns:minmax(230px,1fr) minmax(200px,.85fr) minmax(250px,1.1fr);gap:0 18px;margin-top:26px;align-items:start}
+.colh{display:flex;align-items:baseline;justify-content:space-between;gap:8px;font-size:13px;color:var(--mute);margin:0 2px 8px}
+.colh b{font-weight:600;color:var(--ink)}
+
+.slip{position:relative;border:1px solid var(--rule2);border-radius:10px;background:var(--sheet);padding:14px 16px;cursor:pointer;transition:box-shadow .15s,border-color .3s}
+.slip:hover{box-shadow:0 0 0 3px var(--live-t)}
+.slip.client{border-style:dashed;border-color:var(--carbon-l)}
+.slip.client:hover{box-shadow:0 0 0 3px var(--carbon-t)}
+.slip.v2{border-color:var(--drift-l)}
+.slip.hit{border-color:var(--ink2)}
+.slip.v2.hit{border-color:var(--drift)}
+.slip+.slip{margin-top:12px}
+.sh{display:flex;justify-content:space-between;align-items:flex-start;gap:10px}
+.sh .t{font:600 16px/1.25 var(--sans)}
+.sh .r{font-size:13px;color:var(--mute)}
+.ver{font:italic 500 30px/1 var(--serif);color:var(--live);flex:none}
+.client .ver{color:var(--carbon)}
+.v2 .ver,.client .ver.v2{color:var(--drift)}
+.ver.none{color:var(--faint);font-style:normal}
+.ttl{font-size:12.5px;color:var(--mute);margin-top:4px}
+.ttl code{background:none;padding:0}
+.drifted{font-size:12.5px;color:var(--drift);margin-top:4px;font-weight:500}
+
+.tools{margin-top:12px}
+.tool{position:relative;border-left:2px solid var(--rule2);padding:4px 6px 4px 12px;transition:border-color .3s,background .3s}
+.tool+.tool{margin-top:10px}
+.tool .sig{font:400 13.5px var(--mono);color:var(--mute);padding-right:64px}
+.tool .sig b{font-weight:700;color:var(--ink)}
+.tool .sig .chg{color:var(--drift);font-weight:700}
+.tool .desc{font-size:14px;color:var(--ink2);margin-top:1px}
+.tool mark{background:var(--drift-t);color:var(--drift);font-weight:600;border-radius:3px;padding:0 3px;margin:0 -3px}
+.tool .use{position:absolute;right:4px;top:4px;font-size:12px;font-weight:600;color:#fff;background:var(--ink);border-radius:999px;padding:0 9px}
+.tool.active{border-left-color:var(--ink)}
+.client .tool.active{border-left-color:var(--carbon)}
+.client .tool .use{background:var(--carbon)}
+.tool.chg.active{border-left-color:var(--drift)}
+.tool .cn{font-size:12px;color:var(--drift);font-weight:500;margin-top:2px}
+.tool[data-k]:hover{background:var(--live-t)}
+.tools.empty{font:italic 400 15px var(--serif);color:var(--faint);padding:8px 0 4px}
+.link{display:flex;align-items:center;gap:8px;margin:8px 0 8px 3px;font-size:12.5px;color:var(--mute)}
+.link.chg{color:var(--drift);font-weight:600}
+.link svg{flex:none}
+
+.prep{margin-top:14px;border-radius:8px;background:var(--live-t);padding:10px 12px;cursor:pointer}
+.prep .ph{display:flex;justify-content:space-between;font-size:12.5px;color:var(--mute)}
+.prep .ph .from{color:var(--drift);font-weight:600}
+.prep .pc{font:700 14px var(--mono);margin-top:3px}
+.prep .pc span{font:400 12.5px var(--sans);color:var(--mute);margin-left:6px}
+.prep .dlg{margin-top:9px;padding:9px 10px;background:var(--sheet);border:1px solid var(--rule2);border-radius:7px;font-size:13.5px}
+.prep .row2{display:flex;justify-content:space-between;align-items:center;margin-top:7px;gap:8px}
+.prep .stt{font-size:12px;color:var(--mute)}
+.prep .b{display:flex;gap:5px}
+.prep .b i{font-style:normal;font-size:12px;border:1px solid var(--rule2);border-radius:6px;padding:1px 8px;color:var(--mute)}
+.prep .b i.y{border-color:var(--carbon);color:var(--carbon)}
+.prep .b i.y.done{background:var(--carbon);color:#fff}
+
+.note{margin:12px 0 0;padding-top:10px;border-top:1px solid var(--rule);font:400 15px/1.45 var(--serif);color:var(--ink2)}
+.note:empty{display:none}
+.note b{font-weight:600;color:var(--ink)}
+.note .amber,.note .bad{color:var(--drift)!important}
+.note code{font-size:.8em}
+
+/* infra nodes (load balancer, gateway) */
+.node{border:1px solid var(--rule2);border-radius:10px;padding:10px 14px;background:var(--live-t);cursor:pointer}
+.node:hover{border-color:var(--ink2)}
+.node .nt{font-weight:600;font-size:14.5px}
+.node .ns{font-size:12.5px;color:var(--mute)}
+.node .rt{display:flex;justify-content:space-between;font:12.5px var(--mono);color:var(--mute);padding:4px 0 2px;border-top:1px solid var(--rule);margin-top:6px}
+.node .rt.on{color:var(--ink);font-weight:700}
+.node .rt.on.amber{color:var(--drift)}
+.node .gs{font:400 14px/1.4 var(--serif);color:var(--ink2);margin-top:6px}
+.fan{display:flex;justify-content:center;color:var(--rule2);height:22px}
+
+/* wire log */
+.wirelog{position:relative;min-height:140px;padding:0 2px}
+.wirelog::before,.wirelog::after{content:"";position:absolute;top:0;bottom:0;width:0;border-left:1px dashed var(--rule2)}
+.wirelog::before{left:0}.wirelog::after{right:0}
+.wempty{font:italic 400 15px var(--serif);color:var(--faint);text-align:center;padding:24px 10px}
+.wstep{position:relative;padding:6px 0 4px}
+.wstep+.wstep{border-top:1px solid var(--rule);margin-top:6px;padding-top:10px}
+.wn{position:absolute;left:50%;top:-9px;transform:translateX(-50%);font:600 11px/16px var(--sans);color:var(--faint);background:var(--sheet);padding:0 6px;white-space:nowrap}
+.wstep:first-child .wn{display:none}
+.msg{position:relative;padding:5px 8px 6px;cursor:pointer;border-radius:6px;color:var(--rule2)}
+.msg:hover{background:var(--live-t)}
+.msg .mt{font:12.5px/1.35 var(--mono);text-align:center;color:var(--mute);overflow-wrap:anywhere}
+.msg .ma{position:relative;height:9px;margin:4px 2px 0}
+.msg .ma i{position:absolute;left:0;right:6px;top:4px;border-top:1.5px solid currentColor;transform-origin:left}
+.msg .ma::after{content:"";position:absolute;top:0;right:0;border:4.5px solid transparent;border-left:7px solid currentColor;border-right:0}
+.msg.l .ma i{left:6px;right:0;transform-origin:right}
+.msg.l .ma::after{right:auto;left:0;border-left:0;border-right:7px solid currentColor}
+.msg .mv{font-size:11.5px;color:var(--mute);text-align:center;margin-top:2px}
+.msg.cur{color:var(--ink)}
+.msg.cur .mt{color:var(--ink);font-weight:500}
+.msg.amber,.msg.bad{color:var(--drift)}
+.msg.amber .mt,.msg.bad .mt{color:var(--drift);font-weight:700}
+.msg.skip .ma i{border-top-style:dashed}
+.msg.skip .ma::after{display:none}
+.msg.skip .mt{text-decoration:line-through;text-decoration-color:var(--faint)}
+.msg.new .ma i{animation:draw .55s ease-out both}
+.msg.new .ma::after{animation:fade .2s .45s both}
+.msg.new .mt{animation:fade .3s both}
+@keyframes draw{from{transform:scaleX(0)}to{transform:scaleX(1)}}
+@keyframes fade{from{opacity:0}to{opacity:1}}
+.just .ver{animation:pop .6s ease}
+@keyframes pop{35%{transform:scale(1.3)}}
+
+/* pinned */
+.pinned{box-shadow:0 0 0 2px var(--carbon)!important}
+.tool.pinned,.msg.pinned{background:var(--carbon-t)}
+
+/* inspector */
+.insp{margin-top:28px;border-top:1px solid var(--rule);padding-top:16px}
+.ih{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.ih h3{font:500 20px var(--serif);margin:0}
+.istate{font-size:12.5px;font-weight:500;color:var(--mute);border:1px solid var(--rule2);border-radius:999px;padding:1px 10px}
+.istate.hover{color:var(--carbon);border-color:var(--carbon-l);background:var(--carbon-t)}
+.istate.pin{color:#fff;background:var(--carbon);border-color:var(--carbon);cursor:pointer}
+.ihint{font-size:13px;color:var(--mute);flex:1;min-width:200px}
+#viewall[aria-expanded="true"]{background:var(--ink);border-color:var(--ink);color:#fff}
+.ib{display:grid;grid-template-columns:240px minmax(0,1fr);gap:20px;margin-top:12px}
+.ik{font-size:13px;font-weight:600;color:var(--mute)}
+.ik.wire{color:var(--carbon)}.ik.def{color:var(--live)}.ik.node{color:var(--ink2)}
+.it{font:700 14px/1.4 var(--mono);margin-top:4px;overflow-wrap:anywhere}
+.is{font-size:13px;color:var(--mute);margin-top:6px}
+.is .dir{display:inline-block;font:500 12px var(--mono);color:var(--ink2);background:var(--live-t);border-radius:5px;padding:1px 7px;margin-bottom:6px}
+.insp pre{margin:0;background:#F7F8FA;border:1px solid var(--rule);color:#2A2F3A;border-radius:9px;padding:12px 14px;font-size:12.5px;line-height:1.6;overflow:auto;white-space:pre}
+#ipre{height:230px}
+.insp pre mark{background:var(--drift-t);color:var(--drift);font-weight:700;border-radius:3px;box-shadow:-4px 0 0 var(--drift-t),4px 0 0 var(--drift-t)}
+.insp pre .none{color:var(--mute);font-family:var(--sans);white-space:normal}
+.iall{margin-top:8px}
+.iall h4{font:500 17px var(--serif);margin:16px 0 8px}
+.agrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.ai{min-width:0}
+.ai .ah{font:12.5px var(--mono);color:var(--ink2);margin-bottom:5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ai .ah b{font:600 12.5px var(--sans);color:var(--carbon);margin-right:6px}
+.ai .ah em{font:normal 12px var(--sans);color:var(--mute);margin-left:6px}
+.ai.future{opacity:.45}
+.ai pre{max-height:240px}
+
+#selftest{font:12px var(--mono);white-space:pre-wrap;margin-top:20px}
+
+@media (max-width:1180px){
+  .sheet{grid-template-columns:1fr}
+  .story{border-right:0;border-bottom:1px solid var(--rule)}
+  .mast{grid-template-columns:1fr}.mast .src{text-align:left}.key{justify-content:flex-start}
+}
+@media (max-width:860px){
+  .world{grid-template-columns:1fr;gap:18px}
+  .wirelog::before,.wirelog::after{display:none}
+  .verdict{grid-template-columns:1fr}
+  .vside.sv{text-align:left}
+  .vmid .req::before,.vmid .req::after{display:none}
+  .ib,.agrid{grid-template-columns:1fr}
+  .mast h1{font-size:34px}
+  .wrap{padding:24px 16px 40px}
+  .story,.stage{padding:22px 18px}
+  .scen{gap:0 18px}
+}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="mast">
+    <h1>PR #74 Problem Statement – Tool Drift</h1>
+    <div class="key" aria-label="Colour key"><span><i class="kc"></i>Client’s copy</span><span><i class="ks"></i>Server</span><span><i class="kd"></i>Drift</span></div>
+  </header>
+
+  <nav class="scen" id="tabs" role="tablist" aria-label="Scenario"></nav>
+
+  <main class="sheet">
+    <section class="story" aria-label="Story">
+      <h2 id="sname"></h2>
+      <p class="thesis" id="thesis"></p>
+      <div class="modes" id="modes" role="group" aria-label="Deploy strategy" hidden></div>
+      <div class="ctrl">
+        <button class="btn play" id="play">Play</button>
+        <button class="btn" id="back" aria-label="Previous step"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>Back</button>
+        <button class="btn" id="next" aria-label="Next step">Next<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18l6-6-6-6"/></svg></button>
+        <span class="pos" id="pos" aria-live="polite"></span>
+      </div>
+      <ol class="steps" id="steps"></ol>
+      <p class="design" id="design"></p>
+      <p class="foot"><kbd>←</kbd> <kbd>→</kbd> step &nbsp; <kbd>Space</kbd> play &nbsp; <kbd>1</kbd>–<kbd>7</kbd> scenario<br>Tool shapes are illustrative. Messages follow the MCP draft spec.</p>
+    </section>
+
+    <section class="stage" id="canvas" aria-label="Client and server state">
+      <div class="verdict pending" id="verdict"></div>
+      <div class="world">
+        <div><div class="colh"><b>Client</b></div><div id="client"></div></div>
+        <div><div class="colh"><span>Client</span><b>On the wire</b><span id="laneR">Server</span></div><div class="wirelog" id="wire"></div></div>
+        <div><div class="colh"><b id="srvh">Server</b></div><div id="server"></div></div>
+      </div>
+      <section class="insp" id="insp" aria-label="JSON inspector">
+        <div class="ih">
+          <h3>JSON</h3>
+          <span class="istate" id="istate">Current step</span>
+          <span class="ihint" id="ihint"></span>
+          <button class="btn" id="viewall" aria-expanded="false">View all JSON</button>
+        </div>
+        <div class="ib">
+          <div class="imeta"><div class="ik" id="ik"></div><div class="it" id="it"></div><div class="is" id="is"></div></div>
+          <pre id="ipre" tabindex="0"></pre>
+        </div>
+        <div class="iall" id="iall" hidden></div>
+      </section>
+    </section>
+  </main>
+  <pre id="selftest" hidden></pre>
+</div>
+<script>
+(function(){
+'use strict';
+var errors=[];
+window.addEventListener('error',function(e){errors.push(String(e.message||e));});
+var cerr=console.error;console.error=function(){errors.push('console.error: '+[].slice.call(arguments).join(' '));return cerr.apply(console,arguments);};
+/* ---------- tool definitions ---------- */
+function obj(props,req){return {type:'object',properties:props,required:req};}
+var NUM={type:'number'},STR={type:'string'};
+function combineDef(d){return {name:'combine',description:d,inputSchema:obj({a:NUM,b:NUM},['a','b']),outputSchema:obj({result:NUM},['result'])};}
+var getPriceDef={name:'get_price',description:'Returns the price of an item in dollars.',inputSchema:obj({item:STR},['item']),outputSchema:obj({price:NUM},['price'])};
+function chargeDef(d,props,req,meta){var t={name:'charge',description:d,inputSchema:obj(props||{amount:NUM},req||['amount']),outputSchema:obj({charged:STR},['charged'])};if(meta)t._meta=meta;return t;}
+var DOLLARS='Charges the card. amount is in dollars.',CENTS='Charges the card. amount is in cents.';
+
+/* ---------- wire helpers ---------- */
+var TTL=300000;
+function listReq(id){return {jsonrpc:'2.0',id:id,method:'tools/list'};}
+function listRes(id,tools){return {jsonrpc:'2.0',id:id,result:{resultType:'complete',tools:tools,ttlMs:TTL,cacheScope:'public'}};}
+function callReq(id,name,args){return {jsonrpc:'2.0',id:id,method:'tools/call',params:{name:name,arguments:args}};}
+function callRes(id,text,sc,err){var r={resultType:'complete',content:[{type:'text',text:text}]};if(sc)r.structuredContent=sc;r.isError=!!err;return {jsonrpc:'2.0',id:id,result:r};}
+/* message: d = 'r' (client → server) or 'l' (server → client) */
+function M(d,t,wire,o){var m={d:d,t:t,wire:wire};if(o)for(var k in o)m[k]=o[k];return m;}
+function LIST(id,defs,o,n){var via=o&&o.via;return [M('r','tools/list',listReq(id),{via:via}),M('l','result · '+n+' tool'+(n>1?'s':''),listRes(id,defs),{via:via,hl:['ttlMs','cacheScope']})];}
+
+/* ---------- card views ---------- */
+function T(name,sig,desc,chg,sigChg){return {name:name,sig:sig,desc:desc,chg:!!chg,sigChg:sigChg||''};}
+var FRESH={cache:'v1',ttl:'fresh, <code>ttlMs</code> 300000'};
+
+var S1defs={v1:[combineDef('Returns a + b.')],v2:[combineDef('Returns a - b.')]};
+var S2defs={v1:[getPriceDef,chargeDef(DOLLARS)],v2:[getPriceDef,chargeDef(CENTS)]};
+var S3defs={v1:[chargeDef(DOLLARS)],v2:[chargeDef(DOLLARS,null,null,{ui:{resourceUri:'ui://payments/confirm-charge'}})]};
+var S4adefs={v1:[chargeDef(DOLLARS)],v2:[chargeDef('Charges the card. amount is in dollars. currency is required.',{amount:NUM,currency:STR},['amount','currency'])]};
+var S4bdefs={v1:[chargeDef(DOLLARS)],v2:[chargeDef('Charges the card. amount is in cents. currency is optional and defaults to USD.',{amount:NUM,currency:{type:'string','default':'USD'}},['amount'])]};
+var S6defs={v1:[chargeDef(DOLLARS)],v2:[chargeDef(CENTS)]};
+var S7defs={v1:[getPriceDef,chargeDef(DOLLARS)],v2:[chargeDef(CENTS)]};
+
+var combineView={v1:{tools:[T('combine','(a, b)','Returns a + b.')]},v2:{tools:[T('combine','(a, b)','Returns a − b.',1)]}};
+var PASS={k:'Protocol / validation',v:'passed · isError: false',t:'pass'};
+
+var SCENARIOS=[
+{ tab:'Silent drift', prompt:'Add 10 and 4',
+  variants:[{ defs:S1defs, view:combineView, expect:['got','6','Live: v2','Cached: v1'],
+    out:[PASS,{k:'Client expected',v:'14'},{k:'Server actually did',v:'returned 6'}], steps:[
+    {m:LIST(1,S1defs.v1,null,1),c:FRESH,cap:'Client caches <code>combine</code> v1: returns a + b.'},
+    {s:{live:'v2'},def:'node:server',cap:'Server deploys v2: returns a − b. Same schema.'},
+    {ask:1,m:M('r','tools/call combine(10, 4)',callReq(2,'combine',{a:10,b:4})),c:{note:'Built from v1.'},cap:'Model calls <code>combine(10, 4)</code> from v1, expecting 14.'},
+    {m:M('l','result · 6 · isError: false',callRes(2,'6',{result:6}),{tone:'amber',hl:['"6"','result": 6','isError']}),c:{note:'Expected <b>14</b>, got <b class="amber">6</b>.'},s:{note:'Computed 10 − 4 = <b class="amber">6</b>.'},cap:'Server validates against v2 and returns 6. No error.'}
+  ]}]
+},
+{ tab:'Cold-start stale cache', prompt:'Add 10 and 4',
+  variants:[{ defs:S1defs, view:combineView, expect:['got','6','not checked','Live: v2'],
+    out:[PASS,{k:'Client expected',v:'14'},{k:'Server actually did',v:'returned 6'}], steps:[
+    {c:{cache:'v1',ttl:'saved to disk yesterday'},wire:listRes(1,S1defs.v1),wireT:'Saved tools/list result',wireDir:'on disk · saved yesterday',hl:['ttlMs','cacheScope'],cap:'Yesterday: client saves a v1 tool list to disk.'},
+    {s:{live:'v2'},c:{ttl:'<code>ttlMs</code> expired'},def:'node:server',cap:'Overnight: server deploys v2 (a − b). Saved <code>ttlMs</code> expires.'},
+    {ask:1,m:[M('r','tools/list · not sent',null,{tone:'skip'}),M('r','tools/call combine(10, 4)',callReq(1,'combine',{a:10,b:4}))],c:{ttl:'<code>ttlMs</code> expired, not checked',note:'Loaded v1 from disk.'},cap:'New session loads the saved list without checking <code>ttlMs</code>.'},
+    {m:M('l','result · 6 · isError: false',callRes(1,'6',{result:6}),{tone:'amber',hl:['"6"','result": 6','isError']}),c:{note:'Expected <b>14</b>, got <b class="amber">6</b>.'},s:{note:'Computed 10 − 4 = <b class="amber">6</b>.'},cap:'Server returns 6. Nothing flagged the stale list.'}
+  ]}]
+},
+{ tab:'Metadata-only change', prompt:'Charge the card $50',
+  variants:[{ defs:S3defs,
+    view:{v1:{tools:[T('charge','(amount)','No UI metadata.')]},v2:{tools:[T('charge','(amount)','_meta.ui: confirmation dialog.',1)]}},
+    expect:['never rendered','$50.00','Live: v2'],
+    out:[PASS,{k:'Client expected',v:'charge $50.00, no dialog'},{k:'Server v2 expected',v:'confirm in dialog first'}], steps:[
+    {m:LIST(1,S3defs.v1,null,1),c:FRESH,cap:'Client caches <code>charge</code> v1. No UI metadata.'},
+    {s:{live:'v2'},def:'node:server',cap:'Server deploys v2: adds a confirmation dialog in <code>_meta.ui</code>. Schema identical.'},
+    {ask:1,m:M('r','tools/call charge(50)',callReq(2,'charge',{amount:50})),c:{note:'No UI to render.'},s:{note:'Valid. Can’t see if a dialog was shown.'},cap:'Client has no dialog to show. Calls <code>charge(50)</code>.'},
+    {m:M('l','result · charged $50.00 · isError: false',callRes(2,'Charged $50.00',{charged:'$50.00'}),{tone:'amber',hl:['isError']}),c:{note:'Dialog <b class="amber">never rendered</b>.'},s:{note:'Charged $50.00 <b class="amber">without confirmation</b>.'},cap:'Server charges $50.00. Can’t tell the dialog was skipped.'}
+  ]}]
+},
+{ tab:'Paused for approval', prompt:'Charge the card $5',
+  variants:[{ defs:S6defs,
+    view:{v1:{tools:[T('charge','(amount)','amount is in dollars.')]},v2:{tools:[T('charge','(amount)','amount is in cents.',1)]}},
+    expect:['$0.05','$5.00','Cached: v2','Live: v2','from v1'],
+    out:[PASS,{k:'User approved',v:'$5.00'},{k:'Server actually did',v:'charged $0.05'}], steps:[
+    {m:LIST(1,S6defs.v1,null,1),c:FRESH,cap:'Client caches v1: <code>charge</code> takes dollars.'},
+    {ask:1,def:'prep',c:{prep:'wait',note:''},cap:'Model prepares <code>charge(5)</code>. Client waits for approval.'},
+    {s:{live:'v2'},m:[M('r','tools/list · ttlMs expired',listReq(2)),M('l','result · 1 tool',listRes(2,S6defs.v2),{hl:['cents']})],c:{cache:'v2',ttl:'refreshed, fresh',note:'Cache now v2. Prepared call unchanged.'},cap:'Server deploys v2 (cents). Cache refreshes. Prepared call doesn’t.'},
+    {m:M('r','tools/call charge(5)',callReq(3,'charge',{amount:5})),c:{prep:'sent',note:'Approved. Sent as prepared.'},s:{note:'Valid.'},cap:'User approves $5.00. Client sends the v1-built call.'},
+    {m:M('l','result · charged $0.05 · isError: false',callRes(3,'Charged $0.05',{charged:'$0.05'}),{tone:'amber',hl:['0.05','isError']}),c:{note:'Approved <b>$5.00</b>, charged <b class="amber">$0.05</b>.'},s:{note:'Read 5 as cents: <b class="amber">$0.05</b>.'},cap:'Server reads 5 as cents. Cache matches server, the call doesn’t.'}
+  ]}]
+},
+{ tab:'Tool relationships', prompt:'Look up the price of a coffee and charge the card',
+  variants:[{ defs:S2defs,
+    view:{v1:{tools:[T('get_price','(item)','Returns the price in dollars.'),T('charge','(amount)','amount is in dollars.')],link:{t:'price passed as is'}},
+          v2:{tools:[T('get_price','(item)','Returns the price in dollars.'),T('charge','(amount)','amount is in cents.',1)],link:{t:'price × 100',chg:1}}},
+    expect:['$0.05','$5.00','Live: v2'],
+    out:[PASS,{k:'Client expected',v:'charge $5.00'},{k:'Server actually did',v:'charged $0.05'}], steps:[
+    {m:LIST(1,S2defs.v1,null,2),c:FRESH,cap:'Client caches v1: <code>get_price</code> returns dollars, <code>charge</code> takes dollars.'},
+    {s:{live:'v2'},def:'node:server',cap:'Server deploys v2: <code>charge</code> takes cents.'},
+    {ask:1,m:[M('r','tools/call get_price("coffee")',callReq(2,'get_price',{item:'coffee'})),M('l','result · 5 · isError: false',callRes(2,'5',{price:5}))],c:{note:'Price: <b>5</b> dollars.'},cap:'<code>get_price("coffee")</code> returns 5. Unchanged.'},
+    {m:M('r','tools/call charge(5)',callReq(3,'charge',{amount:5})),s:{note:'Valid.'},cap:'Client passes 5 to <code>charge</code>. v2 accepts it.'},
+    {m:M('l','result · charged $0.05 · isError: false',callRes(3,'Charged $0.05',{charged:'$0.05'}),{tone:'amber',hl:['0.05','isError']}),c:{note:'Expected <b>$5.00</b>, got <b class="amber">$0.05</b>.'},s:{note:'Read 5 as cents: <b class="amber">$0.05</b>.'},cap:'Server reads 5 as cents. Both calls were valid.'}
+  ]}]
+},
+{ tab:'Cluster rolling deploy', prompt:'Charge the card $50', arch:'cluster',
+  variants:[
+  { key:'naive', label:'Naive breaking deploy', defs:S4adefs,
+    view:{v1:{tools:[T('charge','(amount)','amount is in dollars.')]},v2:{tools:[T('charge','(amount, currency)','currency is required.',1,'currency')]}},
+    expect:['Same error','Pod B','Live: v2'],
+    out:[{k:'Protocol / validation',v:'failed · isError: true',t:'fail'},{k:'Client expected',v:'refresh fixes the call'},{k:'Server actually did',v:'rejected again (Pod B)'}], steps:[
+    {m:LIST(1,S4adefs.v1,{via:'A'},1),c:FRESH,s:{noteA:'Served the list: v1.'},cap:'Pod A runs v1. Pod B runs v2: <code>currency</code> required. List comes from A.'},
+    {ask:1,m:M('r','tools/call charge(50)',callReq(2,'charge',{amount:50}),{via:'B'}),c:{note:'Built from v1.'},cap:'Model builds <code>charge(50)</code> from v1. Routed to Pod B.'},
+    {m:M('l','result · isError: true · missing currency',callRes(2,'Input validation error: missing required property "currency"',null,true),{via:'B',tone:'bad',hl:['isError','currency']}),s:{noteB:'<b class="bad">Rejected</b>: needs <code>currency</code>.'},c:{note:'Failed. Refreshing.'},cap:'Pod B rejects: no <code>currency</code>. Client refreshes.'},
+    {m:LIST(3,S4adefs.v1,{via:'A'},1),s:{noteA:'Served both lists: v1.'},c:{note:'Refreshed: still v1.'},cap:'Refresh hits Pod A: v1 again.'},
+    {m:[M('r','tools/call charge(50)',callReq(4,'charge',{amount:50}),{via:'B'}),M('l','result · isError: true · missing currency',callRes(4,'Input validation error: missing required property "currency"',null,true),{via:'B',tone:'bad',hl:['isError','currency']})],c:{note:'<b class="bad">Same error.</b>'},cap:'Retry hits Pod B: same error. Never converges.'}
+  ]},
+  { key:'phased', label:'Schema-compatible deploy', defs:S4bdefs,
+    view:{v1:{tools:[T('charge','(amount)','amount is in dollars.')]},v2:{tools:[T('charge','(amount, currency?)','amount is in cents. currency is optional.',1,'currency?')]}},
+    expect:['$0.50','$50.00','Pod B'],
+    out:[PASS,{k:'Client expected',v:'charge $50.00'},{k:'Server actually did',v:'charged $0.50'}], steps:[
+    {m:LIST(1,S4bdefs.v1,{via:'A'},1),c:FRESH,s:{noteA:'Served the list: v1.'},cap:'Pod B’s v2: <code>currency</code> optional, <code>amount</code> in cents. List comes from A.'},
+    {ask:1,plan:'charge',def:'tool:client:charge',c:{note:'Planned from v1: 50 = $50.'},cap:'Model plans <code>charge(50)</code>: $50.'},
+    {m:M('r','tools/call charge(50)',callReq(2,'charge',{amount:50}),{via:'B'}),s:{noteB:'Old shape still valid.'},cap:'Routed to Pod B. Old shape still valid, so no refresh.'},
+    {m:M('l','result · charged $0.50 · isError: false',callRes(2,'Charged $0.50',{charged:'$0.50'}),{via:'B',tone:'amber',hl:['0.50','isError']}),c:{note:'Expected <b>$50.00</b>, got <b class="amber">$0.50</b>.'},s:{noteB:'Read 50 as cents: <b class="amber">$0.50</b>.'},cap:'Pod B reads 50 as cents. No error, wrong meaning.'}
+  ]}]
+},
+{ tab:'Multi-backend gateway', prompt:'Charge the card $5', arch:'gateway',
+  backends:[{id:'A',name:'Backend A',role:'Catalog / Prices',tools:['get_price'],fixed:'v1'},{id:'B',name:'Backend B',role:'Billing',tools:['charge']}],
+  variants:[{ defs:S7defs,
+    view:{v1:{tools:[T('get_price','(item)','Returns the price in dollars.'),T('charge','(amount)','amount is in dollars.')]},
+          v2:{tools:[T('get_price','(item)','Returns the price in dollars.'),T('charge','(amount)','amount is in cents.',1)]}},
+    expect:['$0.05','Backend B','Live: v2','Gateway','Lists: v1'],
+    out:[PASS,{k:'Client expected',v:'charge $5.00'},{k:'Server actually did',v:'Backend B charged $0.05'}], steps:[
+    {m:LIST(1,S7defs.v1,{via:'AB'},2),c:FRESH,s:{gw:'Merged A + B.',noteA:'Unchanged.',noteB:''},cap:'Gateway merges <code>get_price</code> (A) and <code>charge</code> (B). Client caches it.'},
+    {s:{live:'v2',gw:'Still lists v1.',noteB:'Deployed v2. Upstream not told.'},def:'node:B',cap:'Backend B deploys v2 (cents). Gateway and client still say dollars.'},
+    {ask:1,plan:'charge',def:'tool:client:charge',c:{note:'Planned from v1: 5 = $5.'},cap:'Model plans <code>charge(5)</code>: $5.'},
+    {m:M('r','tools/call charge(5)',callReq(2,'charge',{amount:5}),{via:'B'}),s:{gw:'Forwarded to B.',noteB:'Valid.'},cap:'Gateway forwards to B. Passes v2 validation.'},
+    {m:M('l','result · $0.05 · isError: false',callRes(2,'Charged $0.05',{charged:'$0.05'}),{via:'B',tone:'amber',hl:['0.05','isError']}),c:{note:'Expected <b>$5.00</b>, got <b class="amber">$0.05</b>.'},s:{gw:'Still lists v1.',noteB:'Read 5 as cents: <b class="amber">$0.05</b>.'},cap:'B reads 5 as cents. Neither client nor gateway can tell.'}
+  ]}]
+}
+];
+
+/* normalise: every step's m is an array; index every message in the flow */
+SCENARIOS.forEach(function(sc){sc.arch=sc.arch||'single';sc.variants.forEach(function(f){
+  f.all=[];
+  f.steps.forEach(function(p,si){if(p.m&&!Array.isArray(p.m))p.m=[p.m];(p.m||[]).forEach(function(m){m.idx=f.all.length;m.step=si;f.all.push(m);});});
+});});
+
+/* ---------- state ---------- */
+var st={s:0,v:0,i:0,playing:false,timer:null,hover:null,pin:null,all:false};
+var $=function(id){return document.getElementById(id);};
+function scen(){return SCENARIOS[st.s];}
+function flow(){return scen().variants[st.v];}
+function esc(s){return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
+function strip(h){var d=document.createElement('div');d.innerHTML=h;return d.textContent;}
+
+function fold(f,i){
+  var c={cache:null,ttl:'',note:'',use:null,prep:null},s={live:'v1',note:'',noteA:'',noteB:'',gw:'',hit:null,use:null,via:null,fwd:{}},ask=false,msgs=[],k,j,p,mm;
+  for(j=0;j<=i;j++){p=f.steps[j];s.hit=null;
+    (p.m||[]).forEach(function(m){msgs.push(m);
+      if(m.via){s.hit=m.via;m.via.split('').forEach(function(b){s.fwd[b]=m;});}
+      mm=/^tools\/(list|call) ?(\w+)?/.exec(m.t);
+      if(mm&&mm[1]==='list'){c.use=s.use=null;}
+      else if(mm&&mm[2]){c.use={n:mm[2],l:'called'};s.use={n:mm[2],l:'called'};s.via=m.via||null;}
+    });
+    if(p.plan)c.use={n:p.plan,l:'planned'};
+    if(p.c)for(k in p.c)c[k]=p.c[k];
+    if(p.s)for(k in p.s)s[k]=p.s[k];
+    if(p.ask)ask=true;
+  }
+  if(c.prep)c.use=null;
+  return {c:c,s:s,ask:ask,msgs:msgs};
+}
+
+/* ---------- JSON formatting ---------- */
+function inl(v){
+  if(v===null||typeof v!=='object')return JSON.stringify(v);
+  if(Array.isArray(v))return '['+v.map(inl).join(', ')+']';
+  var k=Object.keys(v);
+  return k.length?'{ '+k.map(function(x){return JSON.stringify(x)+': '+inl(v[x]);}).join(', ')+' }':'{}';
+}
+function fmt(v,ind){
+  ind=ind||'';
+  if(v===null||typeof v!=='object')return JSON.stringify(v);
+  var flat=inl(v);
+  if(flat.length+ind.length<=34)return flat;
+  var nx=ind+'  ';
+  if(Array.isArray(v))return '[\n'+v.map(function(e){return nx+fmt(e,nx);}).join(',\n')+'\n'+ind+']';
+  return '{\n'+Object.keys(v).map(function(k){return nx+JSON.stringify(k)+': '+fmt(v[k],nx);}).join(',\n')+'\n'+ind+'}';
+}
+function markLines(text,test){return text.split('\n').map(function(l){return test(l)?'<mark>'+esc(l)+'</mark>':esc(l);}).join('\n');}
+function jsonHTML(e){
+  if(!e.json)return '<span class="none">'+esc(e.text||'')+'</span>';
+  var t=fmt(e.json);
+  if(e.base){var b=fmt(e.base).split('\n');return markLines(t,function(l){return b.indexOf(l)<0;});}
+  var hl=e.hl||[];
+  return markLines(t,function(l){return hl.some(function(k){return l.indexOf(k)>=0;});});
+}
+
+/* ---------- inspector registry ---------- */
+var REG={};
+function defOf(f,ver,name){
+  var pick=function(v){return f.defs[v].filter(function(d){return d.name===name;})[0];};
+  return pick(ver)||pick('v1');
+}
+function endName(sc){return sc.arch==='cluster'?'load balancer':sc.arch==='gateway'?'gateway':'server';}
+function msgEntry(sc,m){
+  var who=endName(sc),dir=m.d==='r'?'client → '+who:who+' → client';
+  if(m.via){var nm=sc.arch==='gateway'?'Backend ':'Pod ',vs=m.via.split('').map(function(b){return nm+b;}).join(' + ');dir+=m.d==='r'?' → '+vs:' (from '+vs+')';}
+  if(!m.wire)return {kind:'wire',kick:'Wire message · step '+(m.step+1),title:m.t,dir:dir,sub:'Not sent. The client loaded the saved list from disk instead.',text:'No message was sent. The client used the tools/list result it saved yesterday.'};
+  return {kind:'wire',kick:'Wire message · step '+(m.step+1),title:m.t,dir:dir,json:m.wire,hl:m.hl};
+}
+function toolEntry(f,ver,name,where){
+  var d=defOf(f,ver,name),b=ver==='v2'?defOf(f,'v1',name):null;
+  if(b&&JSON.stringify(b)===JSON.stringify(d))b=null;
+  return {kind:'def',kick:'Tool definition · '+ver,title:name,dir:where,sub:b?'Highlighted lines differ from v1.':'',json:d,base:b};
+}
+function buildReg(sc,f,x,step){
+  REG={};
+  f.all.forEach(function(m){REG['msg:'+m.idx]=msgEntry(sc,m);});
+  var cv=x.c.cache||'v1';
+  f.view.v1.tools.forEach(function(t){REG['tool:client:'+t.name]=toolEntry(f,cv,t.name,'client cache');});
+  REG['node:client']=x.c.cache?{kind:'node',kick:'Client · cached list',title:'tools/list result held · '+x.c.cache,dir:'client',sub:strip(x.c.ttl),json:listRes(1,f.defs[x.c.cache]).result}
+    :{kind:'node',kick:'Client · cached list',title:'nothing cached yet',dir:'client',text:'The client has not listed tools yet.'};
+  if(x.c.prep)REG.prep={kind:'wire',kick:'Prepared call · '+(x.c.prep==='sent'?'sent':'not sent yet'),title:'tools/call charge(5)',dir:'built from v1 · 5 = dollars',sub:'The arguments were fixed when the dialog opened.',json:callReq(3,'charge',{amount:5})};
+  if(sc.arch==='single'){
+    var lv=x.s.live;
+    f.view.v1.tools.forEach(function(t){REG['tool:srv:'+t.name]=toolEntry(f,lv,t.name,'deployed on server');});
+    REG['node:server']={kind:'node',kick:'Server · deployed toolset',title:'live toolset · '+lv,dir:'server',sub:lv==='v2'?'Highlighted lines differ from v1.':'',json:{tools:f.defs[lv]},base:lv==='v2'?{tools:f.defs.v1}:null};
+  }else if(sc.arch==='cluster'){
+    [['A','v1'],['B','v2']].forEach(function(p){
+      f.view.v1.tools.forEach(function(t){REG['tool:'+p[0]+':'+t.name]=toolEntry(f,p[1],t.name,'deployed on Pod '+p[0]);});
+      REG['node:'+p[0]]={kind:'node',kick:'Pod '+p[0]+' · deployed toolset',title:'live toolset · '+p[1],dir:'Pod '+p[0],json:{tools:f.defs[p[1]]},base:p[1]==='v2'?{tools:f.defs.v1}:null};
+    });
+    REG['node:lb']={kind:'node',kick:'Load balancer',title:'round-robin, no affinity',dir:'one endpoint, two pods',text:'Routes each request independently to Pod A or Pod B. A tools/list and the tools/call that follows it can land on different pods.'};
+  }else{
+    sc.backends.forEach(function(be){
+      var ver=be.fixed||x.s.live,defs=be.tools.map(function(n){return defOf(f,ver,n);});
+      be.tools.forEach(function(n){REG['tool:'+be.id+':'+n]=toolEntry(f,ver,n,'deployed on '+be.name);});
+      REG['node:'+be.id]={kind:'node',kick:be.name+' · '+be.role,title:'live toolset · '+ver,dir:be.name,sub:ver==='v2'?'Highlighted lines differ from v1.':'',json:{tools:defs},base:ver==='v2'?{tools:be.tools.map(function(n){return defOf(f,'v1',n);})}:null};
+      var fm=x.s.fwd[be.id];
+      if(fm&&fm.via==='AB'&&fm.wire&&fm.wire.result&&fm.wire.result.tools){
+        var beList=listRes(fm.wire.id,be.tools.map(function(n){return defOf(f,'v1',n);}));
+        REG['route:'+be.id]={kind:'wire',kick:'Gateway → '+be.name,title:'last on this route: result · '+be.tools.length+' tool'+(be.tools.length>1?'s':''),dir:'gateway ↔ '+be.name,sub:'Returned by '+be.name+' and merged into the gateway list.',json:beList,hl:fm.hl};
+      }else{
+        REG['route:'+be.id]=fm?{kind:'wire',kick:'Gateway → '+be.name,title:'last on this route: '+fm.t,dir:'gateway ↔ '+be.name,sub:'Relayed unchanged. Nothing in it identifies the definition the client read.',json:fm.wire,hl:fm.hl}
+          :{kind:'wire',kick:'Gateway → '+be.name,title:'no traffic yet',dir:'gateway ↔ '+be.name,text:'Nothing has been forwarded on this route yet.'};
+      }
+    });
+    REG['node:gw']={kind:'node',kick:'Gateway · merged list it serves',title:'tools/list result · v1',dir:'routes: get_price → A · charge → B',sub:'Built from both backends at list time. Not refreshed when Backend B deploys.',json:listRes(1,f.defs.v1).result};
+  }
+  if(step.wire)REG.stepwire={kind:'wire',kick:'Step '+(st.i+1),title:step.wireT||'',dir:step.wireDir||'',json:step.wire,hl:step.hl};
+}
+function defaultKey(step){
+  if(step.m&&step.m.length){for(var k=step.m.length-1;k>=0;k--)if(step.m[k].wire)return 'msg:'+step.m[k].idx;}
+  if(step.wire)return 'stepwire';
+  return step.def||null;
+}
+
+var THESIS=[
+  ['Tool behaviour changes without a schema change.'],
+  ['A saved list outlives its <code>ttlMs</code>.'],
+  ['Only <code>_meta</code> changes.'],
+  ['Tool changes during approval window.'],
+  ['Implicit change between tools.'],
+  ['Pods serve different versions, so retries do not converge.','Schema stays compatible across pods while behaviour diverges.'],
+  ['A backend drifts behind the gateway.']
+];
+var DESIGN=[
+  ['Schema validation alone cannot detect drift; callers need a way to identify which definition they read.'],
+  ['TTL metadata is advisory; servers cannot assume clients re-fetch <code>tools/list</code> across sessions before invoking a cached tool.'],
+  ['Definition identity needs to cover metadata (such as <code>_meta</code> and annotations) and <code>outputSchema</code>, not just input validation.'],
+  ['Refreshing the client cache is not enough on its own; a call’s reference has to reflect the definition used when the call was built—including for multi-step workflows and long-running tasks that span a deploy.'],
+  ['A change to one tool can silently affect how other tools are called, which matters when deciding between per-tool and collection-level invalidation.'],
+  ['Without affinity or a definition reference on the call, refreshing <code>tools/list</code> across mixed pods does not guarantee convergence.',
+   'Backward-compatible schemas avoid validation errors during a rolling deploy, but do not prevent semantic drift across pods.'],
+  ['Aggregating gateways need to propagate backend definition changes upstream rather than hiding them behind a single cached list.']
+];
+
+/* ---------- inspector ---------- */
+var HINT='Hover to inspect. Click to pin.';
+function showInsp(){
+  var step=flow().steps[st.i],key=null,mode='cur';
+  if(st.hover&&REG[st.hover]){key=st.hover;mode=st.hover===st.pin?'pin':'hover';}
+  else if(st.pin&&REG[st.pin]){key=st.pin;mode='pin';}
+  else key=defaultKey(step);
+  var e=key&&REG[key],is=$('istate');
+  is.className='istate'+(mode==='pin'?' pin':mode==='hover'?' hover':'');
+  is.textContent=mode==='pin'?'Pinned':mode==='hover'?'Preview':'Current step';
+  $('ihint').textContent=mode==='pin'?'Esc to unpin.':HINT;
+  if(!e){
+    $('ik').className='ik';$('ik').textContent='Step '+(st.i+1);$('it').textContent='No wire message in this step';$('is').innerHTML='';
+    $('ipre').innerHTML='<span class="none">'+HINT+'</span>';
+  }else{
+    $('ik').className='ik '+e.kind;$('ik').textContent=e.kick.replace(/ · /g,', ');$('it').textContent=e.title;
+    $('is').innerHTML=(e.dir?'<span class="dir">'+esc(e.dir)+'</span><br>':'')+esc(e.sub||'');
+    $('ipre').innerHTML=jsonHTML(e);
+  }
+  $('ipre').dataset.key=key||'';
+  [].forEach.call(document.querySelectorAll('#canvas [data-k]'),function(el){el.classList.toggle('pinned',el.getAttribute('data-k')===st.pin);});
+}
+function drawAll(f,x){
+  var iall=$('iall');iall.hidden=!st.all;
+  $('viewall').setAttribute('aria-expanded',st.all?'true':'false');
+  $('viewall').textContent=st.all?'Hide all JSON':'View all JSON';
+  if(!st.all){iall.innerHTML='';return;}
+  var sc=scen(),h='<h4>Wire messages ('+f.all.length+')</h4><div class="agrid">';
+  f.all.forEach(function(m){var e=msgEntry(sc,m);
+    h+='<div class="ai'+(m.idx>=x.msgs.length?' future':'')+'"><div class="ah"><b>Step '+(m.step+1)+'</b>'+esc(m.t)+'<em>'+esc(e.dir)+'</em></div><pre data-json="'+(m.wire?1:0)+'">'+jsonHTML(e)+'</pre></div>';});
+  var L=sc.arch==='cluster'?['client cache, Pod A','Pod B']:sc.arch==='gateway'?['client cache, gateway list','Backend B after deploy']:['client cache','server after deploy'];
+  h+='</div><h4>Tool definitions</h4><div class="agrid">'+
+    '<div class="ai"><div class="ah"><b>v1</b><em>'+esc(L[0])+'</em></div><pre data-json="1">'+jsonHTML({json:f.defs.v1})+'</pre></div>'+
+    '<div class="ai"><div class="ah"><b>v2</b><em>'+esc(L[1])+', changed lines highlighted</em></div><pre data-json="1">'+jsonHTML({json:f.defs.v2,base:f.defs.v1})+'</pre></div></div>';
+  iall.innerHTML=h;
+}
+
+/* ---------- rendering ---------- */
+var DOWN='<svg width="12" height="22" viewBox="0 0 12 22" aria-hidden="true"><line x1="6" y1="1" x2="6" y2="15" stroke="currentColor" stroke-width="1.5"/><path d="M6 21 L1.5 13.5 H10.5 Z" fill="currentColor"/></svg>';
+/* o: {side, chg, pending, use:{n,l}, only:[names]} */
+function toolsHTML(view,o){
+  if(o.pending)return '<div class="tools empty">Nothing yet.</div>';
+  var h='<div class="tools">',list=view.tools.filter(function(t){return !o.only||o.only.indexOf(t.name)>=0;});
+  list.forEach(function(t,n){
+    var chg=o.chg&&t.chg,sig=esc(t.sig),on=o.use&&o.use.n===t.name,desc=esc(t.desc);
+    if(chg&&t.sigChg)sig=sig.replace(esc(t.sigChg),'<span class="chg">'+esc(t.sigChg)+'</span>');
+    if(chg)desc='<mark>'+desc+'</mark>';
+    if(n>0&&view.link&&!o.only)h+='<div class="link'+(o.chg&&view.link.chg?' chg':'')+'">'+DOWN+'<span>'+esc(view.link.t)+'</span></div>';
+    h+='<div class="tool'+(chg?' chg':'')+(on?' active':'')+'" data-k="tool:'+o.side+':'+esc(t.name)+'" tabindex="0">'+
+      (on?'<span class="use">'+o.use.l+'</span>':'')+
+      '<div class="sig"><b>'+esc(t.name)+'</b>'+sig+'</div><div class="desc">'+desc+'</div>'+
+      ''+'</div>';
+  });
+  return h+'</div>';
+}
+var PREP={wait:'Waiting',sent:'Sent unchanged'};
+function prepHTML(c){
+  if(!c.prep)return '';
+  var stale=c.cache!=='v1';
+  return '<div class="prep" data-k="prep" tabindex="0"><div class="ph"><span>Prepared</span><span class="'+(stale?'from':'')+'">built from v1</span></div>'+
+    '<div class="pc">charge(5)<span>= $5 in v1</span></div>'+
+    '<div class="dlg">Charge $5.00?<div class="row2"><span class="stt">'+PREP[c.prep]+'</span><span class="b"><i>Deny</i><i class="y'+(c.prep!=='wait'?' done':'')+'">'+(c.prep==='wait'?'Approve':'Approved')+'</i></span></div></div></div>';
+}
+function slip(cls,k,title,role,ver,extra,toolsH,note,just){
+  var v2=ver==='v2';
+  return '<div class="slip '+cls+(v2?' v2':'')+(just?' just':'')+'" data-k="'+k+'" tabindex="0"><div class="sh"><div><div class="t">'+title+'</div><div class="r">'+role+'</div></div><div class="ver" aria-label="running '+ver+'">'+ver+'</div></div>'+
+    (extra||'')+toolsH+'<p class="note">'+(note||'')+'</p></div>';
+}
+function reqOf(f){
+  for(var k=f.all.length-1;k>=0;k--){var m=f.all[k];if(m.wire&&m.wire.method==='tools/call'){var p=m.wire.params,a=Object.keys(p.arguments).map(function(x){return x+': '+JSON.stringify(p.arguments[x]);}).join(', ');return p.name+'({ '+a+' })';}}
+  return '';
+}
+function viaText(sc,m){
+  if(!m.via)return '';
+  var r=m.d==='r',vs=m.via.split('').join(' + ');
+  if(sc.arch==='gateway')return r?(m.via.length>1?'fan-out to A + B':'forwarded to Backend '+vs):(m.via.length>1?'merged from A + B':'from Backend '+vs);
+  return (r?'routed to Pod ':'from Pod ')+vs;
+}
+
+function render(animate){
+  var sc=scen(),f=flow(),n=f.steps.length,step=f.steps[st.i],x=fold(f,st.i);
+  var prev=st.i>0?fold(f,st.i-1):null,last=st.i===n-1;
+
+  [].forEach.call($('tabs').children,function(b,k){b.setAttribute('aria-selected',k===st.s?'true':'false');b.tabIndex=k===st.s?0:-1;});
+  $('sname').textContent=sc.tab;
+  $('thesis').innerHTML=THESIS[st.s][Math.min(st.v,THESIS[st.s].length-1)];
+  $('design').innerHTML='<b>Design consideration</b>'+DESIGN[st.s][Math.min(st.v,DESIGN[st.s].length-1)];
+  $('modes').hidden=sc.variants.length<2;
+  $('modes').innerHTML=sc.variants.length<2?'':sc.variants.map(function(v,k){return '<button class="mode" data-v="'+k+'" aria-pressed="'+(k===st.v)+'">'+esc(v.label)+'</button>';}).join('');
+  $('back').disabled=st.i===0;$('next').disabled=last;
+  $('play').textContent=st.playing?'Pause':last?'Replay':'Play';
+  $('pos').textContent='Step '+(st.i+1)+' of '+n;
+
+  // story
+  $('steps').innerHTML=f.steps.map(function(p,k){
+    var cls=k<st.i?'done':k===st.i?'cur':'future';if(k===n-1)cls+=' end';
+    return '<li class="'+cls+'" data-i="'+k+'"'+(k===st.i?' aria-current="step"':'')+'><span class="n">'+(k+1)+'</span><div class="c">'+
+      (p.ask?'<span class="says">“'+esc(sc.prompt)+'”</span>':'')+p.cap+'</div></li>';
+  }).join('');
+
+  // verdict
+  var o=f.out,bad=o[0].t==='fail';
+  $('verdict').className='verdict'+(last?'':' pending');
+  $('verdict').innerHTML=
+    '<div class="vside cl"><div class="vk">'+esc(o[1].k)+'</div><div class="vv'+(last&&o[1].v.length>16?' long':'')+'">'+(last?esc(o[1].v):'?')+'</div></div>'+
+    '<div class="vmid"><div class="vk">Same request</div><div class="req">'+esc(reqOf(f))+'</div><div class="vs'+(bad&&last?' bad':'')+'">'+(last?'Validation '+esc(o[0].v.replace(' · ',', ')):'Outcome at step '+n)+'</div></div>'+
+    '<div class="vside sv"><div class="vk">'+esc(o[2].k)+'</div><div class="vv'+(last&&o[2].v.length>16?' long':'')+'">'+(last?esc(o[2].v):'?')+'</div></div>';
+
+  // client
+  var has=!!x.c.cache,cv=x.c.cache||'v1';
+  $('client').innerHTML='<div class="slip client" data-k="node:client" tabindex="0"><div class="sh"><div><div class="t">Cached</div></div><div class="ver'+(has?(x.c.cache==='v2'?' v2':''):' none')+'">'+(has?x.c.cache:'none')+'</div></div>'+
+    (x.c.ttl?'<div class="ttl">'+x.c.ttl+'</div>':'')+
+    toolsHTML(f.view[cv],{side:'client',chg:cv==='v2',pending:!has,use:x.c.use})+prepHTML(x.c)+'<p class="note">'+x.c.note+'</p></div>';
+
+  // server side
+  var just=animate&&prev&&prev.s.live!==x.s.live,h;
+  $('laneR').textContent=sc.arch==='cluster'?'Load balancer':sc.arch==='gateway'?'Gateway':'Server';
+  $('srvh').textContent=sc.arch==='cluster'?'Cluster':sc.arch==='gateway'?'Gateway and backends':'Server';
+  if(sc.arch==='cluster'){
+    h='<div class="node" data-k="node:lb" tabindex="0"><div class="nt">Load balancer</div><div class="ns">Round-robin, no affinity</div></div><div class="fan">'+DOWN+'</div>';
+    [['A','v1'],['B','v2']].forEach(function(p){
+      var hit=x.s.hit&&x.s.hit.indexOf(p[0])>=0;
+      h+=slip(hit?'hit':'','node:'+p[0],'Pod '+p[0],p[1]==='v2'?'rolled out':'old',p[1],'',
+        toolsHTML(f.view[p[1]],{side:p[0],chg:p[1]==='v2',use:x.s.via===p[0]?x.s.use:null}),x.s['note'+p[0]],false);
+    });
+  }else if(sc.arch==='gateway'){
+    var hitB=x.s.hit||'';
+    h='<div class="node" data-k="node:gw" tabindex="0"><div class="sh"><div><div class="nt">Gateway</div><div class="ns">Merged list</div></div><div class="ver" aria-label="lists v1">v1</div></div>';
+    sc.backends.forEach(function(be){
+      var on=hitB.indexOf(be.id)>=0,amb=on&&be.id==='B'&&x.s.live==='v2';
+      h+='<div class="rt'+(on?' on':'')+(amb?' amber':'')+'" data-k="route:'+be.id+'"><span>'+be.tools[0]+'</span><span>→ Backend '+be.id+'</span></div>';
+    });
+    h+=(x.s.gw?'<div class="gs">'+x.s.gw+'</div>':'')+'</div><div class="fan">'+DOWN+'</div>';
+    sc.backends.forEach(function(be){
+      var ver=be.fixed||x.s.live,hit=hitB.indexOf(be.id)>=0;
+      h+=slip(hit?'hit':'','node:'+be.id,be.name,be.role,ver,'',
+        toolsHTML(f.view[ver],{side:be.id,only:be.tools,chg:ver==='v2',use:x.s.via&&x.s.via.indexOf(be.id)>=0?x.s.use:null}),x.s['note'+be.id],just&&!be.fixed);
+    });
+  }else{
+    var v2=x.s.live==='v2',diff=v2&&x.c.cache!=='v2';
+    h=slip('','node:server','Deployed','',x.s.live,'',
+      toolsHTML(f.view[x.s.live],{side:'srv',chg:v2,use:x.s.use}),x.s.note,just);
+  }
+  $('server').innerHTML=h;
+
+  // wire log
+  var added=animate?(prev?x.msgs.length-prev.msgs.length:x.msgs.length):0,groups={},order=[],nNew=0;
+  x.msgs.forEach(function(m){if(!groups[m.step]){groups[m.step]=[];order.push(m.step);}groups[m.step].push(m);});
+  $('wire').innerHTML=order.length?order.map(function(si){
+    return '<div class="wstep"><span class="wn">Step '+(si+1)+'</span>'+groups[si].map(function(m){
+      var isNew=added&&m.idx>=x.msgs.length-added,d=isNew?(nNew++)*0.55:0,via=viaText(sc,m);
+      var sty=isNew?' style="--d:'+d+'s"':'';
+      return '<div class="msg '+m.d+(m.step===st.i?' cur':'')+(m.tone?' '+m.tone:'')+(isNew?' new':'')+'" data-k="msg:'+m.idx+'" tabindex="0"'+sty+'>'+
+        '<div class="mt">'+esc(m.t)+'</div><div class="ma"><i></i></div>'+(via?'<div class="mv">'+esc(via)+'</div>':'')+'</div>';
+    }).join('')+'</div>';
+  }).join(''):'<div class="wempty">Nothing yet.</div>';
+  [].forEach.call($('wire').querySelectorAll('.msg.new'),function(el){var d=el.style.getPropertyValue('--d');[].forEach.call(el.querySelectorAll('.ma i,.mt'),function(c){c.style.animationDelay=d;});});
+
+  buildReg(sc,f,x,step);
+  showInsp();
+  drawAll(f,x);
+}
+
+/* ---------- inspector interaction ---------- */
+var canvas=$('canvas');
+function kOf(t){var el=t&&t.closest?t.closest('[data-k]'):null;return el&&canvas.contains(el)?el:null;}
+canvas.addEventListener('mouseover',function(e){var el=kOf(e.target);var k=el?el.getAttribute('data-k'):null;if(k!==st.hover){st.hover=k;showInsp();}});
+canvas.addEventListener('mouseout',function(e){var to=kOf(e.relatedTarget);var k=to?to.getAttribute('data-k'):null;if(k!==st.hover){st.hover=k;showInsp();}});
+canvas.addEventListener('focusin',function(e){var el=kOf(e.target);if(el){st.hover=el.getAttribute('data-k');showInsp();}});
+canvas.addEventListener('focusout',function(){st.hover=null;showInsp();});
+function togglePin(k){st.pin=st.pin===k?null:k;showInsp();}
+canvas.addEventListener('click',function(e){var el=kOf(e.target);if(el){e.stopPropagation();togglePin(el.getAttribute('data-k'));}});
+$('istate').addEventListener('click',function(){if(st.pin){st.pin=null;showInsp();}});
+$('viewall').addEventListener('click',function(){st.all=!st.all;drawAll(flow(),fold(flow(),st.i));});
+
+/* ---------- navigation ---------- */
+function lastI(){return flow().steps.length-1;}
+function stop(){st.playing=false;clearInterval(st.timer);st.timer=null;}
+function go(i,animate){st.i=Math.max(0,Math.min(lastI(),i));if(st.i===lastI())stop();render(animate);}
+function pick(s,v){stop();st.s=s;st.v=v||0;st.i=0;st.pin=null;st.hover=null;render(false);}
+function play(){stop();st.playing=true;render(true);st.timer=setInterval(function(){go(st.i+1,true);},3400);}
+function replay(){stop();st.i=0;play();}
+function toggle(){
+  if(st.playing){stop();render(false);return;}
+  if(st.i===lastI()){replay();return;}
+  play();
+}
+$('tabs').innerHTML=SCENARIOS.map(function(s,k){return '<button role="tab" data-s="'+k+'">'+esc(s.tab)+'</button>';}).join('');
+$('tabs').addEventListener('click',function(e){var b=e.target.closest('button');if(b)pick(+b.dataset.s);});
+$('modes').addEventListener('click',function(e){var b=e.target.closest('.mode');if(b)pick(st.s,+b.dataset.v);});
+$('steps').addEventListener('click',function(e){var li=e.target.closest('li');if(li){stop();var i=+li.dataset.i;go(i,i===st.i+1);}});
+$('back').addEventListener('click',function(){stop();go(st.i-1,false);});
+$('next').addEventListener('click',function(){stop();go(st.i+1,true);});
+$('play').addEventListener('click',toggle);
+document.addEventListener('keydown',function(e){
+  if(e.metaKey||e.ctrlKey||e.altKey)return;
+  var t=e.target,onBtn=t.tagName==='BUTTON',kel=t.closest&&t.closest('#canvas [data-k]');
+  if(kel&&(e.key==='Enter'||e.key===' ')){togglePin(kel.getAttribute('data-k'));e.preventDefault();return;}
+  if(e.key==='ArrowRight'){stop();go(st.i+1,true);e.preventDefault();}
+  else if(e.key==='ArrowLeft'){stop();go(st.i-1,false);e.preventDefault();}
+  else if(e.key===' '&&!onBtn){toggle();e.preventDefault();}
+  else if(e.key==='Home'){stop();go(0,false);e.preventDefault();}
+  else if(e.key==='End'){stop();go(lastI(),false);e.preventDefault();}
+  else if(e.key==='Escape'){if(st.pin){st.pin=null;showInsp();}}
+  else if(e.key==='r'||e.key==='R')replay();
+  else if(/^[1-9]$/.test(e.key)&&+e.key<=SCENARIOS.length)pick(+e.key-1);
+});
+
+/* ---------- start-up: ?s=1..7 &mode=naive|phased &step=N|last &pin=KEY &all=1 ---------- */
+var q=new URLSearchParams(location.search);
+(function(){
+  var s=Math.max(1,Math.min(SCENARIOS.length,parseInt(q.get('s'),10)||1))-1,v=0;
+  SCENARIOS[s].variants.forEach(function(x,k){if(x.key&&x.key===q.get('mode'))v=k;});
+  st.s=s;st.v=v;
+  var n=SCENARIOS[s].variants[v].steps.length,p=q.get('step'),k=parseInt(p,10);
+  st.i=p==='last'?n-1:(!p||isNaN(k))?0:Math.max(0,Math.min(n-1,k-1));
+  if(q.get('pin'))st.pin=q.get('pin');
+  if(q.get('all'))st.all=true;
+  render(false);
+})();
+
+/* ---------- self-test: ?selftest=1 ---------- */
+if(q.get('selftest')){
+  var out=[],fails=0,checks=0,flows=0;
+  var ok=function(c,msg){checks++;if(!c){fails++;out.push('FAIL '+msg);}};
+  var preJSON=function(){try{return JSON.parse($('ipre').textContent);}catch(e){return null;}};
+  try{
+    SCENARIOS.forEach(function(sc,s){sc.variants.forEach(function(f,v){
+      flows++;pick(s,v);var name=(s+1)+(f.key?'/'+f.key:''),n=f.steps.length,seen=0;
+      ok(st.i===0&&$('verdict').classList.contains('pending'),name+' opens on step 1 with pending verdict');
+      for(var i=0;i<n;i++){
+        if(i>0)$('next').click();
+        seen+=(f.steps[i].m||[]).length;
+        ok($('wire').querySelectorAll('.msg').length===seen,name+' step '+(i+1)+' wire rows');
+        ok($('steps').querySelectorAll('li.cur').length===1,name+' step '+(i+1)+' current marker');
+        var dk=defaultKey(f.steps[i]);if(dk)ok(!!preJSON()||/Not sent|No message/.test($('ipre').textContent+$('is').textContent),name+' step '+(i+1)+' inspector');
+      }
+      ok(!$('verdict').classList.contains('pending'),name+' verdict shown at end');
+      ok($('verdict').querySelector('.sv .vv').textContent===f.out[2].v,name+' verdict actual value');
+      var txt=$('canvas').textContent+$('steps').textContent;
+      f.expect.forEach(function(e){ok(txt.indexOf(e.replace('Live: ','').replace('Cached: ','').replace('Lists: ',''))>=0,name+' final state shows "'+e+'"');});
+      ok($('wire').querySelectorAll('.msg.amber,.msg.bad').length>=1,name+' drift message highlighted');
+      var skip=$('wire').querySelector('.msg.skip');
+      if(skip){ok(!!skip.getAttribute('data-k'),name+' skipped msg inspectable');skip.dispatchEvent(new MouseEvent('mouseover',{bubbles:true}));ok(/No message was sent/.test($('ipre').textContent),name+' skipped msg shows note');}
+      if(sc.arch==='gateway'){var rA=$('server').querySelector('[data-k="route:A"]');rA.dispatchEvent(new MouseEvent('mouseover',{bubbles:true}));var jA=preJSON();ok(jA&&jA.result&&jA.result.tools&&jA.result.tools.length===1&&jA.result.tools[0].name==='get_price',name+' route:A only shows Backend A tool');}
+      ['client','server'].forEach(function(id){ok($(id).scrollWidth<=$(id).clientWidth+1,name+' '+id+' no overflow');});
+      var tl=$('client').querySelector('.tool[data-k]');tl.dispatchEvent(new MouseEvent('mouseover',{bubbles:true}));
+      ok(preJSON()&&preJSON().name===tl.getAttribute('data-k').split(':')[2],name+' hover tool shows definition');
+      tl.dispatchEvent(new MouseEvent('click',{bubbles:true}));ok(st.pin===tl.getAttribute('data-k')&&tl.classList.contains('pinned'),name+' click pins');
+      tl.dispatchEvent(new MouseEvent('click',{bubbles:true}));ok(st.pin===null,name+' click unpins');
+      $('viewall').click();[].forEach.call($('iall').querySelectorAll('pre[data-json="1"]'),function(p,k){var j=null;try{j=JSON.parse(p.textContent);}catch(e){}ok(!!j,name+' view all block '+k+' parses');});$('viewall').click();
+    });});
+    ok(flows===8,'eight flows');
+  }catch(e){fails++;out.push('EXCEPTION '+(e&&e.stack||e));}
+  ok(errors.length===0,'no JS/console errors: '+errors.join(' | '));
+  out.unshift('SELFTEST '+(fails?'FAIL':'PASS')+' · '+flows+' flows · '+checks+' checks · '+fails+' failures');
+  $('selftest').hidden=false;$('selftest').textContent=out.join('\n');document.title=out[0];
+}
+})();
+</script>
+</body>
+</html>
