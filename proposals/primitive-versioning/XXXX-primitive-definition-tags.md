@@ -11,32 +11,36 @@
 
 ## Abstract
 
-This SEP adds an optional `tag` to each `Tool`, `Prompt`, `Resource`, and `ResourceTemplate` descriptor. Extension descriptors can opt in. The tag identifies the definition a client used to prepare a call. It belongs to the descriptor, not to the list that contains it or the content returned by `resources/read`.
+A tool can change between the time a client prepares a call and the time the user approves it. This SEP lets the server check which definition the client used before it runs the call.
 
-When a client prepares a call from a tagged descriptor, it pins that tag and sends it in `params._meta["io.modelcontextprotocol/primitiveTag"]`. It keeps the same tag on multi-round-trip retries. On Streamable HTTP, the client also sends the tag in `Mcp-Primitive-Tag`.
+Servers can add a `tag` to each `Tool`, `Prompt`, `Resource`, and `ResourceTemplate` descriptor. Extensions can opt in. The client saves the tag when it prepares the call and sends it in `params._meta["io.modelcontextprotocol/primitiveTag"]` on every round trip. On Streamable HTTP, it also includes the same tag in the `Mcp-Primitive-Tag` header.
 
-A server that enforces tags checks the tag before returning a lookup or validation error and before any side effects. If the definition has changed but the call is still compatible, the server can execute it once and tell the client what to refresh without replaying the call. If the server cannot honor the tag, it rejects the call before execution with `-32030` (`DefinitionTagMismatchError`).
+If the definition has changed, a server that enforces tags can:
 
-[SEP-2243]: https://github.com/modelcontextprotocol/modelcontextprotocol/pull/2243
-[SEP-2322]: https://github.com/modelcontextprotocol/modelcontextprotocol/pull/2322
-[SEP-2549]: https://github.com/modelcontextprotocol/modelcontextprotocol/pull/2549
-[SEP-2567]: https://github.com/modelcontextprotocol/modelcontextprotocol/pull/2567
-[transports-wg#77]: https://github.com/modelcontextprotocol/transports-wg/pull/77
+- **Accept the call** under the old definition and mark the result with `result._meta["io.modelcontextprotocol/stale"]: true`. The client uses the result without repeating the call.
+- **Reject the call** before execution with `-32030` (`DefinitionTagMismatchError`) if it cannot honor the old definition.
+
+In both cases, the client uses the original request to decide which lists to refresh.
+
+---
 
 ## Motivation
 
-### Drift that passes schema validation
+### Input Validation Limitations
 
-MCP servers update tools, prompts, resource templates, and server instructions while clients still hold earlier definitions. Input schema validation catches only structural argument mismatches; it cannot detect changes in semantics, UI requirements, output contracts, or cross-tool conventions:
+A tool's behaviour can change without changing its input schema.
 
-1. Suppose `combine(a, b)` changes from returning `a + b` to returning `a - b` with the same parameter schema. A client invoking `combine(10, 4)` from a cached definition passes validation and receives `6` instead of `14`.
-2. Suppose `charge(amount)` changes `_meta.ui.visibility` / `_meta.ui.resourceUri` or marks `annotations.destructiveHint: true` without changing its input schema. A client holding the prior definition invokes `charge(50)` without applying the updated host safety gate, and the server cannot tell from the request that the gate was skipped.
-3. Suppose `get_price(item)` continues returning dollars (`5`) while `charge(amount)` switches from dollars to cents, or a server updates `server/discover` `instructions` changing unit or ordering conventions across tools. Both calls validate individually, yet `charge(5)` bills `$0.05` instead of `$5.00`.
-4. If a tool changes its `outputSchema`, input validation succeeds, side effects run, and the client rejects `structuredContent` only after execution has already occurred. Prompts gaining required arguments and resource templates changing URI structure (for example, `reports://{report_id}` to `reports://{workspace}/{report_id}`) fail the same way when submitted after discovery.
+For example, `charge(amount)` might start accepting cents rather than dollars. A client using the old description could successfully charge five cents instead of five dollars.
 
-### Rolling deployments, large catalogs, and multi-backend gateways
+Other changes can also go unnoticed:
 
-During a rolling update behind a shared endpoint, discovery and invocation routinely land on different replicas:
+- A tool changes `_meta.ui.visibility` or `_meta.ui.resourceUri`, or sets `annotations.destructiveHint: true`. A host using the old definition may skip an approval step.
+- A tool changes its `outputSchema`. By the time the client rejects the returned `structuredContent`, the tool may already have performed the action.
+- A prompt changes its argument descriptions.
+
+### Rolling Deployments
+
+During a rolling update, one replica can answer `tools/list` and another can handle `tools/call`:
 
 ```mermaid
 sequenceDiagram
@@ -52,44 +56,31 @@ sequenceDiagram
     A-->>C: search (tag: "S1"), publish_report (tag: "P1")
 ```
 
-Replica B sees a call without `destination`. Without a tag, it cannot tell whether the model missed a required argument or correctly followed the `v1` definition. A router has no tag to steer the call to Replica A, and a client that tries `tools/list` again may get the same `v1` catalog from A.
+Replica B cannot tell whether the model missed a required argument or followed the `v1` definition correctly. A router has no tag to steer the call to Replica A, and a client that tries `tools/list` again may get the same `v1` catalog from A.
 
-A single tag for a catalog of 5,000 tools changes even if only `publish_report` changes. When a client calls `search` with the old catalog tag, Replica B needs catalog history or a per-caller diff to tell whether `search` changed too. The same problem arises when a gateway adds a tool from an unrelated backend.
+If only `publish_report` changes, clients can keep using the existing `search` tag without the server having to retain earlier versions of the catalog.
 
-With per-primitive tags, Replica B can compare the client's `search` tag (`S1`) with its own. Changing `publish_report` from `P1` to `P2` leaves `search` callers unaffected. A server that also tracks catalog membership or shared instructions can include a prefix in the same tag (for example, `L1:S1`). The client still sends one opaque string.
+### Why Refreshing the Cache Is Not Enough
 
-### Why TTLs, notifications, and `serverInfo.version` are insufficient
+An agent prepares a call to `publish_report` using definition `P1` and waits for approval. A `notifications/tools/list_changed` notification arrives and the client refreshes its cache to `P2`. The refresh does not change the call awaiting approval. Sending `P2` with it would misrepresent what the user approved.
 
-[SEP-2549] (`ttlMs`) and `notifications/*/list_changed` reduce stale reads, but neither binds an invocation to the definition used to build it:
+Even without an approval step, the client and server may have different definitions:
 
-- Clients persist catalogs across process restarts (permitted once [SEP-2567] removed session-scoped list variation) to avoid blocking cold start on `tools/list`, invoking tools optimistically before re-checking freshness.
-- Prepared work outlives the client's cache: an agent can construct a `tools/call` against definition `P1` and pause for human approval while a background notification refreshes the cache to `P2`. Updating the cache does not rewrite the arguments of the pending call, and stamping `P2` onto that call would misrepresent what the user approved.
-- Over Streamable HTTP, `subscriptions/listen` is a long-lived stream pinned to a single replica—typically the last connection drained during a deploy while unary RPCs already hit updated replicas.
-- Paginated `tools/list` traversals without snapshot cursors or out-of-order responses to concurrent refreshes can leave a client holding stale descriptors unless each invocation carries the `primitiveTag` of the definition actually used.
-- `Implementation.version` in `serverInfo` identifies server software builds rather than advertised definitions: dynamic, caller-filtered, or gateway-aggregated catalogs change without a binary release, while code releases bump `version` without altering definitions.
+- With [SEP-2567], clients can keep catalogs across restarts and make a call without waiting for `tools/list`. A definition can change before the list's `ttlMs` expires ([SEP-2549]).
+- On Streamable HTTP, a `subscriptions/listen` stream can stay connected to an old replica while new replicas handle calls.
+- A rollout can happen between pages of `tools/list` if the server does not use snapshot cursors. Concurrent refreshes can also finish out of order.
+
+`serverInfo.version` identifies the server software. A gateway can add tools or a caller's permissions can change without a new release. Conversely, a release need not change any definitions.
 
 ## Specification
-
-The normative rules below are self-contained. Collection caching rules for paginated list endpoints build on [transports-wg#77], which establishes the complete assembled collection (rather than an individual cursor page) as the cacheable unit.
 
 The key words "MUST", "MUST NOT", "REQUIRED", "SHALL", "SHALL NOT", "SHOULD", "SHOULD NOT", "RECOMMENDED", "MAY", and "OPTIONAL" in this document are to be interpreted as described in [BCP 14](https://datatracker.ietf.org/doc/html/bcp14) ([RFC 2119](https://datatracker.ietf.org/doc/html/rfc2119), [RFC 8174](https://datatracker.ietf.org/doc/html/rfc8174)).
 
 ### Schema Changes
 
-The TypeScript schema (`schema/draft/schema.ts`) adds `StaleHint`, reserved `_meta` properties on requests and results, optional `tag` fields on leaf descriptors (`Tool`, `Prompt`, `Resource`, and `ResourceTemplate`), and error code `-32030` (`DefinitionTagMismatchError` — provisional code subject to final MCP error-code registry allocation):
+The TypeScript schema (`schema/draft/schema.ts`) adds an optional `tag` to four descriptor types, reserves two `_meta` fields, and defines `DefinitionTagMismatchError`. The error code `-32030` is provisional pending allocation in the MCP error-code registry.
 
 ```typescript
-/**
- * Identifies the discovery or list methods a client should re-fetch, along
- * with the outdated `primitiveTag` supplied by the client (or `null` if
- * omitted). Servers MUST NOT place their current tag in `tag`.
- */
-export interface StaleHint {
-  /** @minItems 1 */
-  methods: string[];
-  tag: string | null;
-}
-
 export interface RequestMetaObject extends MetaObject {
   // ... existing fields ...
   /**
@@ -102,7 +93,7 @@ export interface RequestMetaObject extends MetaObject {
 
 export interface ResultMetaObject extends MetaObject {
   // ... existing fields ...
-  "io.modelcontextprotocol/stale"?: StaleHint;
+  "io.modelcontextprotocol/stale"?: true;
 }
 
 export interface Tool extends BaseMetadata, Icons {
@@ -155,127 +146,109 @@ export interface ResourceTemplate extends BaseMetadata, Icons {
 
 export const DEFINITION_TAG_MISMATCH = -32030;
 
-/**
- * Structured `error.data` payload for `DefinitionTagMismatchError`.
- */
-export interface TagMismatchErrorData {
-  stale: StaleHint;
-}
-
 export interface DefinitionTagMismatchError extends Omit<JSONRPCErrorResponse, "error"> {
   error: Error & {
     code: typeof DEFINITION_TAG_MISMATCH;
-    data: TagMismatchErrorData;
   };
 }
 ```
 
-```mermaid
-classDiagram
-    class Result
-    class CacheableResult {
-        <<@internal>>
-        +ttlMs: number
-        +cacheScope: "public" | "private"
-    }
-    Result <|-- CacheableResult
-    CacheableResult <|-- DiscoverResult : no tag
-    CacheableResult <|-- ReadResourceResult : no tag
-    CacheableResult <|-- ListToolsResult : no tag
-    CacheableResult <|-- ListPromptsResult : no tag
-    CacheableResult <|-- ListResourcesResult : no tag
-    CacheableResult <|-- ListResourceTemplatesResult : no tag
-    class Tool {
-        +tag?: string
-    }
-    class Prompt {
-        +tag?: string
-    }
-    class Resource {
-        +tag?: string
-    }
-    class ResourceTemplate {
-        +tag?: string
-    }
-    ListToolsResult *-- Tool : tools
-    ListPromptsResult *-- Prompt : prompts
-    ListResourcesResult *-- Resource : resources
-    ListResourceTemplatesResult *-- ResourceTemplate : resourceTemplates
-```
+### Definition Tags
 
-### Tag Semantics, Coverage, and Server-Side Compound Tags
+#### What a Tag Covers
 
-#### Leaf Descriptor `tag` Coverage
-
-Servers **MAY** include `tag` on individual `Tool`, `Prompt`, `Resource`, and `ResourceTemplate` descriptors (and on extension leaf descriptors that opt into this specification). This SEP does not define `tag` on result envelopes (`DiscoverResult`, `List*Result`, `ReadResourceResult`) or on `BaseMetadata`, `PromptArgument`, or `ResourceContents`.
+Servers **MAY** include `tag` on individual `Tool`, `Prompt`, `Resource`, and `ResourceTemplate` descriptors and on descriptors from extensions that opt in. The tag covers the definition in the list, not the list itself or the content returned by `resources/read`.
 
 | Descriptor Type | List Method | Covered Descriptor Fields | Excluded Fields |
 | --- | --- | --- | --- |
 | `Tool` | `tools/list` | `name`, `title`, `description`, `inputSchema`, `outputSchema`, `annotations`, and item-level `_meta` (including `_meta.ui`) | `Tool.tag`, `icons` |
 | `Prompt` | `prompts/list` | `name`, `title`, `description`, `arguments` (all `PromptArgument` entries), and item-level `_meta` | `Prompt.tag`, `icons` |
-| `Resource` | `resources/list` | `uri`, `name`, `title`, `description`, `mimeType`, `annotations` (excluding `lastModified`), and item-level `_meta` (including `_meta.ui`) — descriptor metadata only, not dynamic `resources/read` payloads | `Resource.tag`, `size`, `annotations.lastModified`, `icons` |
+| `Resource` | `resources/list` | `uri`, `name`, `title`, `description`, `mimeType`, `annotations` (excluding `lastModified`), and item-level `_meta` (including `_meta.ui`) | `Resource.tag`, `size`, `annotations.lastModified`, `icons` |
 | `ResourceTemplate` | `resources/templates/list` | `uriTemplate`, `name`, `title`, `description`, `mimeType`, `annotations` (excluding `lastModified`), and item-level `_meta` | `ResourceTemplate.tag`, `annotations.lastModified`, `icons` |
 
-Any change to any covered field of a tagged descriptor **MUST** produce a different `tag` for that descriptor.
+If a covered field changes, the server **MUST** change the descriptor's `tag`. Servers may also change tags to reflect catalog membership or conventions shared by multiple primitives. Server-wide `instructions` are outside the scope of this proposal.
 
-#### Opacity, Determinism, Scope, and TTL Orthogonality
+#### Tag Format and Comparison
 
-When present, `tag` **MUST** be a 1–256 character ASCII token matching `^[A-Za-z0-9._~:+/=-]{1,256}$`; servers that do not emit tags omit the property rather than sending `null` or `""`. Clients **MUST** treat every `tag` value as an opaque string and compare tags solely for exact byte/ASCII equality; clients **MUST NOT** parse prefixes, suffixes, or delimiters, and **MUST NOT** sort or infer version chronology from tag values.
+A `tag` **MUST** be a 1–256 character ASCII string matching `^[A-Za-z0-9._~:+/=-]{1,256}$`. Servers that do not publish a tag omit the field rather than sending `null` or `""`.
 
-For a given service, primitive, and effective request context (including authorization and request-context selectors), servers **SHOULD** compute `tag` deterministically—such as a cryptographic digest over canonicalized definitions or a structured server revision string—so every replica serving identical definitions produces the same `tag` regardless of transport framing or HTTP content compression. Servers computing cryptographic digests over descriptors **SHOULD** use deterministic canonical JSON serialization (such as [RFC 8785 JCS](https://www.rfc-editor.org/rfc/rfc8785.html)) and normalize omitted versus empty `_meta` objects so minor SDK serialization differences do not rotate tags mid-deploy. Whenever caller identity, scopes, or permissions alter which definitions are visible or how a descriptor is shaped, servers **MUST** set `cacheScope: "private"` on the enclosing list response even if individual definitions contain no personally identifiable information. Because `io.modelcontextprotocol/clientCapabilities` is carried per request rather than negotiated per session, clients **SHOULD** send consistent `clientCapabilities` between discovery (`*/list`) and invocation requests (and servers SHOULD avoid varying `tag` on request-only capabilities where possible) to avoid spurious tag mismatches; broader cross-request capability consistency is left to a future SEP.
+Clients **MUST** treat tags as opaque strings and compare them byte for byte. They **MUST NOT** parse prefixes, suffixes, or delimiters and **MUST NOT** sort tags or infer which is newer.
 
-Definition tags are orthogonal to TTL expiration: `tag` values **MUST NOT** extend `ttlMs`. Observing an unchanged `tag` does not reset `t_received` unless the client completes a fresh fetch of the enclosing collection.
+#### Generating Tags
 
-#### Pure Per-Primitive vs. Server-Side Compound Tags *(Non-Normative Implementation Pattern)*
+Servers **SHOULD** generate tags deterministically. Replicas serving the same definition in the same request context (including authorization and selectors) should agree on the tag regardless of transport framing or compression.
 
-Because clients treat `tag` as opaque and servers control both tag generation and `primitiveTag` evaluation, servers **MAY** use either pure per-primitive tags or server-structured **compound tags** (for example, `<prefix>:<suffix>` or `<prefix>-<suffix>`) without any change to the wire schema:
+Servers **MAY** use individual or compound tags. Only the issuer interprets their parts. Servers that hash descriptors **SHOULD** use canonical JSON (such as [RFC 8785 JCS](https://www.rfc-editor.org/rfc/rfc8785.html)) and treat an omitted `_meta` like an empty object.
 
-- **Pure per-primitive mode (`P1`):** The server computes each descriptor's `tag` solely from that descriptor's canonicalized fields (plus an optional group token when a subset of primitives shares coupled conventions such as currency units). Editing `publish_report` rotates `P1 -> P2` while untouched `search` keeps `S1` with zero churn; adding or removing an unrelated primitive leaves `S1` unchanged.
-- **Compound mode (`L1:P1` or `D1:L1:P1`):** The server prepends one or more shared context revisions—such as a catalog membership/ordering/selection digest `L1` and/or a `server/discover` `instructions` digest `D1`—to the primitive's own descriptor digest `P1`. Because the server owns the format, a stateless replica receiving `primitiveTag` splits the incoming string into its prefix and suffix components and evaluates each dimension without retaining prior catalog snapshots:
-  1. **Catalog membership or selection-metadata change (`L1:S1 -> L2:S1`):** When an unrelated tool is added or removed (or selection-relevant catalog metadata changes), `L1` rotates to `L2`, advancing `search` from `L1:S1` to `L2:S1`. When a client invokes `search` carrying `primitiveTag: "L1:S1"`, a stateless replica splits `L1:S1`, verifies `S1 == S1` (the `search` definition itself is unchanged) while `L1 != L2` (the surrounding catalog drifted), executes `search` once, and returns `result._meta["io.modelcontextprotocol/stale"]: { "methods": ["tools/list"], "tag": "L1:S1" }` so the client refreshes `tools/list` in the background without replaying the call.
-  2. **In-place primitive edit (`L1:P1 -> L1:P2` or `L2:P2`):** When `publish_report` is edited in place, `P1` rotates to `P2`. If the server keeps `L1` over primitive names and catalog-selection metadata rather than full bodies, `L1` stays `L1` so callers of untouched primitives (`L1:S1`) experience zero churn, while callers of `publish_report` (`L1:P1`) fail `P1 != P2` and are rejected before execution with `-32030` (or accepted with `stale: { "methods": ["tools/list"], "tag": "L1:P1" }` when the edit is backward-compatible). Servers preferring every edit to rotate the catalog prefix **MAY** advance `L1 -> L2` as well while still verifying `S1 == S1` on untouched primitives.
-  3. **Cross-tool convention or `server/discover` `instructions` change (`D1:L1:P1 -> D2:L1:P1`):** Rotating a shared instruction or convention prefix `D1 -> D2` causes any invocation still carrying `D1:...` to fail prefix verification before execution (`-32030`) with `error.data.stale: { "methods": ["tools/list", "server/discover"], "tag": "D1:L1:P1" }`, forcing the client to refresh both `server/discover` and `tools/list` before replanning.
-  4. **Gateway and proxy prefix wrapping (`G1:<upstream-tag>`):** An aggregating gateway or multi-hop proxy **MAY** prepend its own revision or routing prefix (`G1:`) to each upstream leaf descriptor's `tag` when serving `*/list` (composing cleanly across hops, such as `P2:G1:<upstream-tag>`). On invocation, the gateway peels and evaluates its own prefix, forwards `<upstream-tag>` unmodified as `primitiveTag` (and `Mcp-Primitive-Tag`) to the executing backend in `O(1)` without a tag-mapping table, and **MUST** rewrite `stale.tag` on any forwarded `result._meta` or `-32030` error back to the exact `primitiveTag` supplied by the client (`G1:<upstream-tag>`, or `null` if omitted). Because `stale.methods` names only list/discovery methods (never tool names or URIs), gateways that rename or namespace tools never need to rewrite primitive identifiers.
+Clients **SHOULD** send consistent `io.modelcontextprotocol/clientCapabilities` when listing and invoking a primitive. Where possible, servers **SHOULD** avoid varying tags based on capabilities that apply only to one request.
 
-### Request Tag Pinning (`primitiveTag`)
+#### Cache Scope and Lifetime
 
-Whenever a server supplies `tag` on the `Tool`, `Prompt`, `Resource`, or `ResourceTemplate` descriptor that a client uses to prepare an invocation, the client **MUST** capture that `tag` at preparation time and include it in `params._meta["io.modelcontextprotocol/primitiveTag"]`. Each invocation carries **only** the single target descriptor's `tag` (`O(1)` per call, never a map of all cached primitive tags).
+If the caller's identity, scopes, or permissions affect which descriptors appear or what they contain, servers **MUST** set `cacheScope: "private"` on the list response. This applies even if the descriptors contain no personal information.
 
-| Request Method | Client Requirement | `params._meta` Field and Server Handling |
+Tags **MUST NOT** extend `ttlMs`. Seeing the same tag again does not reset `t_received` unless the client fetches the complete collection again.
+
+The stale marker applies to the request, not the returned content. Client and shared caches **MUST** remove `result._meta["io.modelcontextprotocol/stale"]` before storing any `CacheableResult`, including `ReadResourceResult`. Its absence **MUST NOT** extend `ttlMs`.
+
+#### Tag Examples (Non-Normative)
+
+- **Individual.** Editing `publish_report` changes its tag from `P1` to `P2`. The tag for `search` stays at `S1`.
+- **Compound.** A server can prefix the tool revision with a catalog membership revision. Adding a tool changes `L1:S1` to `L2:S1` for `search`. Editing `publish_report` alone changes `L1:P1` to `L1:P2`.
+- **Gateway.** A gateway can prefix a backend tag with its own revision (`G1:<backend-tag>`) within the length limit. It checks and removes `G1:` before forwarding the backend tag in the body and, on Streamable HTTP, in the header. Even if it renamed the tool, it can forward a stale marker or `-32030` unchanged.
+
+### Pinning the Tag to a Request
+
+When a client uses a tagged descriptor to prepare a call, it **MUST** save that tag and send it in `params._meta["io.modelcontextprotocol/primitiveTag"]`. This is the call's *pinned tag*. Each call carries at most one tag.
+
+| Request | Value of `primitiveTag` |
+| --- | --- |
+| `tools/call` | The `tag` of the `Tool` used to prepare the call. |
+| `prompts/get` | The `tag` of the `Prompt` used to prepare the call. |
+| `resources/read` | The `tag` of the `Resource` or `ResourceTemplate` used to prepare the read. For a template, use its tag, not the expanded URI. |
+
+Clients **MUST** pin the tag when the caller, model, or user consults the definition to construct the call. They keep that value while the call waits for approval, sits in a queue, or goes through retries. Clients **MUST NOT** replace it if a background refresh updates the cache.
+
+If the descriptor had no tag or the SDK cannot tell which descriptor the caller used, omit `primitiveTag`. Client SDKs **MUST NOT** fill it in from the current cache at send time.
+
+Clients **MUST NOT** send `primitiveTag` on `server/discover`, `*/list`, `subscriptions/listen`, or `completion/complete`. None of these methods invokes an individual primitive.
+
+#### Reading a Resource
+
+The tag covers the resource or template definition, not the content returned by `resources/read`.
+
+`weather://london` can return `15°C` at 10am and `17°C` at 11am with the same tag. If the server changes the advertised units from Celsius to Fahrenheit, the tag must change.
+
+Clients that get a URI directly from a user, a tool result or a `resource_link` omit `primitiveTag`, even if the URI matches a listed resource. Servers **MUST NOT** reject `resources/read` solely because the tag is absent.
+
+For a tagged read, an enforcing server checks the definition that matches the URI for this caller. An exact resource may now take precedence over a template, or vice versa. If the match has changed, the compatibility rules below apply. If nothing matches, the server returns `-32030` instead of a lookup error.
+
+### Checking the Tag Before Execution
+
+Servers that enforce tags **MUST** check `primitiveTag` before returning lookup or argument validation errors, creating a task, or causing any side effects. They can route the call to an implementation that honors the pinned tag.
+
+The check **MUST** reflect the definition the executing backend will use. A match in a gateway's cache is not enough. If a gateway changes a name, schema, or tag, it must preserve the mapping to the backend definition.
+
+| Server decision | Response | Client action |
 | --- | --- | --- |
-| `tools/call` | **MUST** when the invoked `Tool` carried `tag` | `primitiveTag` set to that `Tool.tag`. |
-| `prompts/get` | **MUST** when the invoked `Prompt` carried `tag` | `primitiveTag` set to that `Prompt.tag`. |
-| `resources/read` | **MUST** when prepared from a tagged `Resource` or `ResourceTemplate` | `primitiveTag` set to that `Resource.tag` or `ResourceTemplate.tag` (the template's own tag, not the expanded URI). Direct `resources/read` calls for URIs obtained outside discovery (for example, from user input, tool output, or `resource_link`) have no known descriptor tag and omit `primitiveTag`; accordingly, servers **MUST NOT** reject `resources/read` solely for omitting `primitiveTag`. |
+| Honor the tag or accept an untagged call normally | Ordinary result or method error | Process normally. The absence of a stale marker does not guarantee freshness. |
+| Accept a compatible call with an outdated tag, or warn about an accepted untagged call | Result with `result._meta["io.modelcontextprotocol/stale"]: true` | Use the result once. Invalidate the relevant definitions for future calls. |
+| Reject a tag the server cannot honor (including a removed target) or a missing required tag | JSON-RPC error `-32030` (`DefinitionTagMismatchError`) | The call did not execute. Report the mismatch or refresh the definitions before preparing a new call. |
 
-Clients **MUST NOT** send `primitiveTag` on `server/discover`, `*/list`, `subscriptions/listen`, or `completion/complete`, which do not invoke an individual primitive.
+Servers **MUST** report a tag rejection as JSON-RPC error `-32030`, never as a `CallToolResult` with `isError: true`. The code alone identifies the mismatch. This SEP defines no `error.data` payload. Clients **MUST NOT** require `error.data`, parse the error message for refresh instructions, or rely on implementation-specific diagnostics.
 
-On `resources/read`, when `primitiveTag` is present, the server evaluates it against whichever listed `Resource` or `ResourceTemplate` its own URI router selects for `params.uri`. Because each `ResourceTemplate.tag` covers `uriTemplate`, both template edits and newly overlapping templates produce a tag mismatch automatically; if `params.uri` matches no current `Resource` or `ResourceTemplate` while `primitiveTag` is present, an enforcing server treats the request as a definition mismatch (returning `-32030` with `error.data.stale` naming `"resources/list"` and/or `"resources/templates/list"`) rather than `-32602` (`Resource not found`).
+To mark a result stale, set `result._meta["io.modelcontextprotocol/stale"]` to the boolean `true`. Otherwise, omit the field. Neither the marker nor the error supplies an old or new tag, a primitive identifier, or a list of methods to refresh. Clients get tags from descriptors in list responses.
 
-Clients **MUST** pin `primitiveTag` at **preparation time**—the point when the caller, model context, or user inspects the descriptor to construct the call—preserving that exact value across human-in-the-loop approval prompts, queuing delays, and retries, and **MUST NOT** overwrite a prepared request's pinned `primitiveTag` if a background refresh updates the cache before transmission. Client SDKs **MUST NOT** auto-stamp `primitiveTag` from a mutable live cache at send time when the originating descriptor's provenance is unknown; if provenance cannot be established, omit `primitiveTag` rather than stamping a potentially newer tag.
+#### Missing or Unrecognized Tags
 
-### Pre-Execution Evaluation, Staleness Hints, and Error Semantics
+Without a tag, the server cannot tell which definition the client used. It can accept the call with or without a stale marker. For calls using this protocol revision, it can also require a tag it published, except on `resources/read`. A client cannot assume the server honored the original definition if the client omitted the tag or the server ignored it.
 
-Servers that enforce definition tags **MUST** complete evaluation of `primitiveTag` before returning any primitive-lookup or argument-validation error, and before task creation or any side effects; servers **MAY** consult the target primitive's current definition (and, for compound tags, its decomposed prefix/suffix components) to decide whether a stale tag is compatible with execution. Verification **MUST** reflect the backend implementation that actually executes the request; a gateway that checks its own cached tags and forwards to an incompatible backend, or rewrites tool names/schemas without mapping advertised `primitiveTag` values to backend definitions, violates this requirement. Any gateway or proxy that wraps or transforms upstream `tag` values **MUST** rewrite `stale.tag` on forwarded responses and `-32030` errors back to the exact `primitiveTag` supplied by the client (or `null` if omitted).
+Servers that do not enforce tags **MUST** ignore unrecognized `primitiveTag` values rather than return `-32602` (`Invalid params`). On Streamable HTTP, they still check the tag's format and verify that the header and body agree.
 
-| Client Tag vs. Server State | Server Policy | Wire Response | Required Client Action |
-| --- | --- | --- | --- |
-| Supplied `primitiveTag` matches current server definition (or no tag is required) | Honor | Normal JSON-RPC `result` (no `io.modelcontextprotocol/stale`) | Process result normally |
-| `primitiveTag` is outdated or omitted (including compound-prefix drift with an unchanged primitive suffix), and the server determines the call is compatible with current execution | Accept stale | Normal JSON-RPC `result` carrying `result._meta["io.modelcontextprotocol/stale"]` | Process result; **MUST NOT** replay the executed call; invalidate named caches per deduplication rules |
-| `primitiveTag` cannot be honored (including target/template removal or incompatible suffix/prefix drift), or `primitiveTag` required by server policy was omitted | Reject pre-execution | JSON-RPC error `-32030` (`DefinitionTagMismatchError`) with `error.data.stale` | No side effects ran; invalidate named caches, re-fetch definitions, then rebuild call, replan, or surface error |
-
-Servers **MUST** report pre-execution tag rejections as JSON-RPC Protocol Errors with code `-32030` (`DefinitionTagMismatchError`, containing `error.data.stale`) and **MUST NOT** wrap tag mismatches inside `CallToolResult` with `isError: true`.
-
-Every `StaleHint` (in `result._meta["io.modelcontextprotocol/stale"]` or `error.data.stale`) obeys the **tag acquisition invariant**:
-
-- `stale.methods` carries a non-empty array of discovery or list method names to re-fetch (for example, `["tools/list"]`, `["resources/templates/list"]`, or `["tools/list", "server/discover"]` when server-wide instructions also changed).
-- `stale.tag` carries the **exact outdated `primitiveTag` string supplied by the client**, or `null` if the client omitted `primitiveTag`.
-- Servers **MUST NOT** place their current `tag` in `stale.tag`; clients acquire valid tags exclusively from list responses.
-
-Servers that do not enforce definition tags **MUST** ignore unrecognized values in `io.modelcontextprotocol/primitiveTag` rather than rejecting the request with `-32602` (`Invalid params`). (On Streamable HTTP, structural validity and header–body equivalence for `primitiveTag` remain enforced during `Mcp-Primitive-Tag` validation.) A server **MUST NOT** return `-32030` in response to a request whose `io.modelcontextprotocol/protocolVersion` predates the protocol version introducing this SEP.
+A server **MUST NOT** return `-32030` if the request's `io.modelcontextprotocol/protocolVersion` predates the revision that introduced this SEP.
 
 #### Wire Examples
 
-List response advertising simple per-primitive `tag` values (`tools/list`, no collection `tag`):
+The server returns a tag for `publish_report` in `tools/list`:
 
 ```json
 {
@@ -301,7 +274,7 @@ List response advertising simple per-primitive `tag` values (`tools/list`, no co
 }
 ```
 
-Tool invocation carrying the single pinned `primitiveTag` (`tools/call`):
+The client sends that tag with `tools/call`:
 
 ```json
 {
@@ -320,7 +293,7 @@ Tool invocation carrying the single pinned `primitiveTag` (`tools/call`):
 }
 ```
 
-Incompatible tool edit rejected before execution (`publish_report` now requires `destination`):
+`publish_report` now requires `destination`. The server rejects the call before execution:
 
 ```json
 {
@@ -328,100 +301,87 @@ Incompatible tool edit rejected before execution (`publish_report` now requires 
   "id": 2,
   "error": {
     "code": -32030,
-    "message": "Definition tag mismatch for tool publish_report",
-    "data": {
-      "stale": {
-        "methods": ["tools/list"],
-        "tag": "sha256-7d793037a0760186"
-      }
-    }
+    "message": "Definition tag mismatch"
   }
 }
 ```
 
-Resource read expanded from a tagged `ResourceTemplate` (`resources/read`):
+Suppose the tag for `search` changes from `L1:S1` to `L2:S1` because another tool joined the catalog. The server runs `search` once. The client uses the result and can refresh `tools/list` in the background:
 
 ```json
 {
   "jsonrpc": "2.0",
   "id": 3,
-  "method": "resources/read",
-  "params": {
-    "uri": "reports://eng/rpt_42",
-    "_meta": {
-      "io.modelcontextprotocol/protocolVersion": "2027-XX-XX",
-      "io.modelcontextprotocol/clientCapabilities": {},
-      "io.modelcontextprotocol/primitiveTag": "sha256-60303ae22b998861"
-    }
-  }
-}
-```
-
-Compound `<prefix>:<suffix>` tag example (`cat-9f86d081:tool-3a1f9c02`, opaque to the client): after an unrelated tool is added so the server's catalog prefix advances to `cat-c4d21890` while `search` keeps suffix `tool-3a1f9c02`, a stateless replica splits `cat-9f86d081:tool-3a1f9c02`, sees `tool-3a1f9c02 == tool-3a1f9c02` with `cat-9f86d081 != cat-c4d21890`, executes `search` once, and returns `io.modelcontextprotocol/stale` so the client refreshes `tools/list` in the background without replaying:
-
-```json
-{
-  "jsonrpc": "2.0",
-  "id": 4,
   "result": {
     "resultType": "complete",
     "content": [{ "type": "text", "text": "3 matching reports." }],
     "isError": false,
     "_meta": {
-      "io.modelcontextprotocol/stale": {
-        "methods": ["tools/list"],
-        "tag": "cat-9f86d081:tool-3a1f9c02"
-      }
+      "io.modelcontextprotocol/stale": true
     }
   }
 }
 ```
 
-### Cache Invalidation, Concurrent Deduplication, and Pagination
+### Refreshing Definitions
 
-Per-primitive tags do not add per-primitive fetch or delta RPCs: refreshing stale definitions re-fetches the discovery or list methods named in `stale.methods` (such as `["tools/list"]` or `["tools/list", "server/discover"]`). Receiving `io.modelcontextprotocol/stale` or `-32030` (`DefinitionTagMismatchError`) immediately invalidates each named cache, even if `ttlMs` has not elapsed.
+When a client receives a result marked stale or an error with code `-32030`, it **MUST** use the original request and its discovery context to decide which lists to refresh. Use the same service, caller, authorization scope and request selectors.
 
-Because `io.modelcontextprotocol/stale` is a per-request response signal rather than part of cached content, client and shared caches **MUST** strip `result._meta["io.modelcontextprotocol/stale"]` before storing any `CacheableResult` (such as `ReadResourceResult`) so staleness hints are never replayed or leaked across callers. Conversely, the absence of `io.modelcontextprotocol/stale` on a response **MUST NOT** be treated as confirmation that cached definitions are fresh or used to extend `ttlMs`.
+| Request | Definition collections to invalidate |
+| --- | --- |
+| `tools/call` | `tools/list` |
+| `prompts/get` | `prompts/list` |
+| `resources/read` | Both `resources/list` and `resources/templates/list` where supported and applicable to URI routing for this caller. |
+| Extension call | The lists specified by the extension for this call. |
 
-When multiple requests prepared from the same cached catalog are in flight concurrently, clients **SHOULD** deduplicate refreshes using `stale.tag`:
+A server may start listing weather://london as an individual resource where previously it was
+available only through the weather://{city} template. The reverse can also happen. Clients MUST
+include both applicable lists when refreshing definitions, even if one was previously empty or
+uncached.
 
-- For the invoked primitive's enclosing list method: if `stale.tag` is a non-`null` string `T`, refresh that list only if the local cached descriptor still exists and holds `tag === T`. Because comparison uses exact opaque equality, deduplication works identically for simple tags (`P1 -> P2`) and server-composed compound tags (`L1:S1 -> L2:S1` or `L1:P1 -> L1:P2`): once one concurrent call refreshes `tools/list` to `L2:S1` (or `L1:P2`), remaining in-flight responses echoing `L1:S1` (or `L1:P1`) observe `cachedDescriptor.tag !== stale.tag` and skip redundant refreshes.
-- If `stale.tag` is `null`, or for any additional method named in `stale.methods` (such as `"server/discover"`), refresh that method only if no refresh of it has completed since the originating request was prepared.
+Invalidate the affected lists even if `ttlMs` has not expired, unless a refresh has already replaced the stale definitions. There is no RPC to fetch a single definition or just the changes.
 
-Because opaque tags have no ordering and responses from replicas in a rolling deploy can arrive out of order, clients **SHOULD** serialize or single-flight refreshes per collection cache key so a delayed response from an earlier refresh cannot overwrite a completed later refresh. Clients **SHOULD** also apply a minimum refresh interval or backoff (with jitter) when reacting to advisory `io.modelcontextprotocol/stale` hints on successful responses, so alternating `v1`/`v2` replicas during a rolling deployment do not trigger unbounded full-list re-fetches.
+#### What to Do With the Call
 
-Rebuilding a call after `-32030` **MUST** re-evaluate arguments and safety gates against the refreshed definitions (for example, re-presenting updated definitions to the model or user) rather than blindly restamping the new tag onto previously prepared arguments. In LLM-driven hosts, on `-32030` (including when the target primitive was removed or split into new tools), hosts **SHOULD** refresh the named definitions in the model context and return a structured replan notice to the model rather than aborting the turn with an unhandled transport exception. Clients **MUST** bound automatic `-32030` refresh-and-reprepare loops per operation: if refreshing the named methods makes no progress—meaning the re-fetched descriptor still carries the exact same `stale.tag` (or still omits `tag` when `null`) or no longer exists, and no other named method (such as `server/discover`) changed—or after a bounded attempt limit (for example, at most two retries), the client **MUST** stop retrying automatically and surface the mismatch rather than looping against a split rollout.
+Clients **MUST NOT** repeat or replan an accepted call because of a stale marker. The client can refresh the lists in the background or defer the refresh until it needs them.
 
-For paginated list endpoints (`tools/list`, `prompts/list`, `resources/list`, `resources/templates/list`, and paginated extension lists):
+On `-32030`, the client can report the mismatch and stop. To continue, it **MUST** obtain refreshed definitions and reconsider the primitive, arguments, safety checks, and approvals before preparing a new call. A concurrent refresh can supply those definitions. The client **MUST NOT** simply put a new tag on the old request.
 
-- Consistent with [transports-wg#77], the cacheable unit is the complete assembled collection across all pages. Clients **MUST NOT** cache individual cursor pages or re-fetch an expired page by `cursor`; any expiry or invalidation requires re-fetching from page 1 without `cursor`.
-- Because each leaf descriptor carries its own `tag`, per-descriptor `primitiveTag` verification guards invocations even if a rollout straddles cursor pages (and servers may optionally use snapshot cursors to avoid mid-traversal skew). If a paginated traversal returns the same primitive identifier (`name`, `uri`, or `uriTemplate`) on two pages with different `tag` values, the client **MUST** discard the partial traversal and restart from page 1 without `cursor` (within a bounded retry limit).
+Clients **MUST** limit automatic recovery attempts. Stop and report the mismatch if the descriptor is gone, the relevant definitions have not changed, or the client reaches that limit.
+
+#### Concurrent Calls
+
+Several calls can report the same stale definition. Clients **SHOULD** combine refreshes for the same list and request context. They **SHOULD** also prevent a slow refresh from overwriting a newer list.
+
+Suppose two calls use `P1`. The first response prompts the client to refresh `tools/list` and fetch `P2`. A late response marking `P1` stale should neither invalidate `P2` nor trigger another refresh.
+
+The refresh affects future calls. A call prepared with `P1` keeps `P1` while awaiting approval and throughout a multi-round-trip exchange.
 
 ### Multi Round-Trip Requests (MRTR)
 
-Under [SEP-2322], `tools/call`, `prompts/get`, and `resources/read` may return `InputRequiredResult` (`resultType: "input_required"`) with an opaque `requestState` token that the client echoes alongside `inputResponses` on a follow-up request:
+Under [SEP-2322], `tools/call`, `prompts/get`, and `resources/read` can ask for input by returning an `InputRequiredResult` (`resultType: "input_required"`). The client returns the opaque `requestState` token with its `inputResponses`.
 
-- Clients retrying an MRTR exchange with `inputResponses` and/or `requestState` **MUST** echo the exact pinned `io.modelcontextprotocol/primitiveTag` sent on the initial request, even if a background refresh updated the client's cache while waiting for user or model input.
-- If `InputRequiredResult._meta` contains `io.modelcontextprotocol/stale`, the client **MUST NOT** abort the in-progress MRTR exchange; it marks each named cache stale separately (subject to concurrent-request deduplication).
-- Servers enforcing definition tags **SHOULD** bind the honored definition state (or accepted `primitiveTag`) inside the integrity-protected `requestState` payload and verify it on retry, returning `-32030` (`DefinitionTagMismatchError`) before side effects if definitions changed incompatibly between round trips.
-- If a retry fails with `-32030`, the client **MUST** discard `requestState`, refresh the stale collection, and re-prepare the operation from scratch rather than re-sending the stale `requestState`.
+- **Continuing the call.** Clients **MUST** preserve the original tag or its absence on every follow-up request with `inputResponses`, `requestState`, or both. A cache refresh while waiting for input does not change this rule.
+- **Stale result.** If `InputRequiredResult._meta["io.modelcontextprotocol/stale"]` is `true`, process the input request normally. The client **MUST NOT** restart, abort, or replan the exchange because of the marker. Invalidate the applicable definitions separately using the original request context.
+- **Checking the continuation.** Servers that enforce tags **SHOULD** include the accepted definition state or `primitiveTag` in the integrity-protected `requestState` and verify it on retry. If the definition has changed incompatibly, return `-32030` before any side effects.
+- **Rejected continuation.** On `-32030`, the client **MUST** discard `requestState` and **MUST NOT** replay the continuation or reuse input collected for that state. The rejected step did not execute. Earlier steps are not rolled back. Report the mismatch or prepare a new call using refreshed definitions and obtain new approvals or input as needed.
 
 ### Streamable HTTP Binding (`Mcp-Primitive-Tag`)
 
-On Streamable HTTP, clients mirror `primitiveTag` into a standard HTTP request header so L7 load balancers, rollout routers, and API gateways can steer requests using cohort/build prefixes (such as `v1:…`) without parsing JSON-RPC bodies (note that pure content hashes without a deployment/cohort prefix are not directly L7-routable):
+When a request includes `params._meta["io.modelcontextprotocol/primitiveTag"]`, the client **MUST** send the same value in `Mcp-Primitive-Tag`. Otherwise, it **MUST NOT** send the header.
 
-- When `params._meta["io.modelcontextprotocol/primitiveTag"]` is present, the client **MUST** mirror that value in `Mcp-Primitive-Tag`; when `primitiveTag` is absent, the client **MUST NOT** send `Mcp-Primitive-Tag`.
+A load balancer or gateway can use a prefix such as `v1:` to route the call to a compatible replica without parsing the JSON-RPC body. A content hash alone does not identify a deployment.
 
 #### Header Syntax
 
-Because every valid `tag` matches `^[A-Za-z0-9._~:+/=-]{1,256}$`, `Mcp-Primitive-Tag` is a plain singleton ASCII header field requiring no Base64 or sentinel encoding:
+`Mcp-Primitive-Tag` takes a single ASCII value. The client sends the tag as is, without additional encoding:
 
 ```abnf
 Mcp-Primitive-Tag = 1*256tag-char
 tag-char          = ALPHA / DIGIT / "." / "_" / "~" / ":" / "+" / "/" / "=" / "-"
 ```
 
-Because `Mcp-Primitive-Tag` is a singleton header field, sending multiple `Mcp-Primitive-Tag` header lines, an empty value, or any value outside `1*256tag-char` is malformed (`400 Bad Request` / `-32020`). Header–body verification reduces to exact string equality (`Mcp-Primitive-Tag === params._meta["io.modelcontextprotocol/primitiveTag"]`).
+For example, the header and body carry the same tag in this request:
 
 ```http
 POST /mcp HTTP/1.1
@@ -449,114 +409,139 @@ Mcp-Primitive-Tag: cat-9f86d081:tool-7d793037
 }
 ```
 
-#### HTTP Server Validation Order and Status Codes
+#### HTTP Validation Order and Status Codes
 
-For requests whose `MCP-Protocol-Version` is at or above the protocol revision introducing this SEP, servers processing Streamable HTTP requests **MUST** verify exact equivalence between `Mcp-Primitive-Tag` and `params._meta["io.modelcontextprotocol/primitiveTag"]`—rejecting requests where `Mcp-Primitive-Tag` is malformed, duplicated across multiple header lines, present alongside an absent `primitiveTag`, or omitted alongside a present `primitiveTag`—with HTTP `400 Bad Request` and JSON-RPC error `-32020` (`HeaderMismatch`).
+The following header checks apply when `MCP-Protocol-Version` is this revision or later. Servers **MUST** return HTTP `400 Bad Request` with JSON-RPC error `-32020` (`HeaderMismatch`) if:
 
-After authentication and authorization (`401 Unauthorized` / `403 Forbidden`), a server enforcing both Streamable HTTP header validation ([SEP-2243]) and definition tags **MUST** evaluate incoming requests in three ordered stages (evaluating definition tags strictly against the caller-visible catalog so `-32030` vs. `-32602` cannot act as an existence oracle for hidden primitives):
+- `Mcp-Primitive-Tag` is empty, malformed or repeated.
+- The tag appears only in the header or only in the body.
+- The header value differs from `params._meta["io.modelcontextprotocol/primitiveTag"]`.
 
-1. **Standard transport headers, request envelope, and required `_meta`** (`MCP-Protocol-Version`, `Mcp-Method`, `Mcp-Name`, `Mcp-Primitive-Tag` header–body equivalence, required `_meta` fields, and client capability checks), returning HTTP `404 Not Found` with `-32601` (`Method not found`) for unknown methods, or HTTP `400 Bad Request` with `-32020` (`HeaderMismatch`), `-32022` (`UnsupportedProtocolVersion`), `-32021` (`MissingRequiredClientCapability`), or `-32602` (`Invalid params`) on failure.
-2. **Definition tag** (`params._meta["io.modelcontextprotocol/primitiveTag"]`), returning HTTP `409 Conflict` (`Content-Type: application/json`) with a JSON-RPC `DefinitionTagMismatchError` (`-32030`) body on failure (or delivering the JSON-RPC error in-stream if a `text/event-stream` `200 OK` response has already been committed). Streamable HTTP clients **MUST** parse `application/json` JSON-RPC error bodies on HTTP `409 Conflict` responses rather than treating `409` as an opaque transport failure.
-3. **Tool-derived `x-mcp-header` (`Mcp-Param-{Name}`) headers and per-method request processing**, returning HTTP `400 Bad Request` with `-32020` (`HeaderMismatch`) on `Mcp-Param-*` mismatch, followed by normal method execution and error reporting (such as `CallToolResult` with `isError: true` for invalid tool arguments, or `-32602` for invalid `prompts/get` arguments or missing resources).
+After authentication and authorization, servers enforcing both [SEP-2243] and definition tags **MUST** check requests in this order:
 
-Running stage 2 before stage 3 guarantees that when a tool adds or renames an `x-mcp-header` property in `inputSchema`, a caller holding the prior tool definition receives `-32030` (`DefinitionTagMismatch`) rather than a misleading `-32020` (`HeaderMismatch`). Using `409 Conflict` for stage 2 gives L7 proxies, logs, and metrics an unambiguous HTTP conflict signal distinct from `400 Bad Request` transport/header errors. No HTTP response header is defined for `tag` because multiple descriptors appear in a single list response and Streamable HTTP responses may stream over `text/event-stream` or span paginated requests.
+1. **Transport headers and request.** Apply the [SEP-2243] checks for the request envelope, standard headers, required `_meta` fields and client capabilities. Check `Mcp-Primitive-Tag` against the body at this stage. Defer tool-specific headers to step 3.
+2. **Definition tag.** Check the tag against only the definitions the caller can see. Otherwise, different errors could reveal a hidden primitive. On rejection, return HTTP `409 Conflict` with a JSON-RPC `DefinitionTagMismatchError` (`-32030`) and `Content-Type: application/json`. If a `200 OK` response with `text/event-stream` has already started, send the error on that stream. Clients **MUST** parse JSON-RPC error bodies returned as `application/json` on `409 Conflict`.
+3. **Tool headers and arguments.** Check `Mcp-Param-{Name}` headers derived from `x-mcp-header`. On a mismatch, return `400 Bad Request` with `-32020` (`HeaderMismatch`). Otherwise, process the request normally.
 
-### Extension Intersections
+If a tool adds or renames an `x-mcp-header` property, checking the definition first avoids reporting a missing header (`-32020`) when the server can no longer honor the old definition (`-32030`).
 
-Extension list endpoints that advertise invokable leaf definitions may declare optional `tag?: string` on their leaf descriptor interface and bind single-primitive invocations via `io.modelcontextprotocol/primitiveTag` and `io.modelcontextprotocol/stale`. `ext-skills` is out of scope for `primitiveTag`: skills have no invocation RPC (files are read via `resources/read` and already verified by frontmatter and per-file `SkillResource.digest`). In progressive-disclosure extensions where a single tool definition appears across multiple groups, pure per-primitive tags (`S1`) allow the shared tool to carry one identical `tag` across every group that exposes it, whereas servers opting into group-prefixed compound tags (`G1:S1`) scope tags to the group from which the tool was discovered.
+There is no response header for `tag`. A list can contain many tagged descriptors and can span several pages or arrive over `text/event-stream`.
 
-For UI apps (`ext-apps`), `Tool._meta.ui` (`resourceUri`, `visibility`) is covered by `Tool.tag`, and `Resource._meta.ui` (`UIResourceMeta`) is covered by `Resource.tag` when the UI resource is listed in `resources/list` (note that `resources/read` content `_meta.ui` takes precedence and UI resources may be omitted from `resources/list`). When a host forwards `tools/call` on behalf of an MCP App View, it **SHOULD** attach the `primitiveTag` from the catalog snapshot active when the View was loaded (or omit `primitiveTag` if unavailable) rather than stamping from a live cache. For task-augmented calls (`ext-tasks`), servers **MUST** evaluate `primitiveTag` synchronously before spawning a task (returning `-32030` without creating a task on rejection, or attaching `io.modelcontextprotocol/stale` to `CreateTaskResult._meta` when accepting); subsequent `tasks/get`, `tasks/update`, and `tasks/cancel` calls act on an already-accepted `taskId`, omit `primitiveTag`, and **MUST NOT** be rejected due to later `Tool.tag` drift. If a draining server fails an already-started task, it **MUST** report a normal task-failure error rather than `-32030`, since side effects may already have occurred. Where request-context extensions such as `experimental-ext-variants` (`io.modelcontextprotocol/server-variant`) partition catalogs per request, clients **MUST** partition cache keys by the client-sent selector (`server-variant`, or absent) while servers **MUST** compute `tag` over the effective (resolved) variant. `ext-events` (which handles schema evolution via cursor epochs) and `ext-server-card` (which does not enumerate primitives) are out of scope; `experimental-ext-interceptors` mutators that rewrite `*/list` descriptors **MUST** re-mint or strip affected `tag` values.
+### Extensions
+
+An extension can opt in by adding `tag?: string` to descriptors for primitives that clients can invoke. The extension **MUST** specify which lists the client refreshes for each invocation and discovery context. It uses the same `primitiveTag`, stale marker, and `-32030` error as the core methods. The server does not tell the client what to refresh.
+
+If an extension reveals definitions in groups, a tool can have the same tag in every group (`S1`) or a tag specific to the group where the client found it (`G1:S1`).
+
+#### MCP Apps
+
+In `ext-apps`, `Tool.tag` covers `Tool._meta.ui`, including `resourceUri` and `visibility`. If the server lists a UI resource, `Resource.tag` covers `Resource._meta.ui` (`UIResourceMeta`). The server can omit UI resources from `resources/list`, and `_meta.ui` on content returned by `resources/read` takes precedence.
+
+When a host forwards `tools/call` for an MCP App View, it **SHOULD** use the tag from the catalog in use when the View loaded. If that tag is unavailable, omit `primitiveTag` rather than using the current cache.
+
+#### Tasks
+
+For `ext-tasks`, servers **MUST** check `primitiveTag` synchronously before creating a task. On rejection, return `-32030` without creating the task. To accept a stale call, set `CreateTaskResult._meta["io.modelcontextprotocol/stale"]` to `true`.
+
+`tasks/get`, `tasks/update`, and `tasks/cancel` refer to an existing `taskId`. They omit `primitiveTag` and **MUST NOT** be rejected because `Tool.tag` later changed. If a server fails an existing task while draining, it **MUST** report a normal task failure. The task may already have had side effects, so `-32030` would be misleading.
+
+#### Variants and Interceptors
+
+When an extension such as `experimental-ext-variants` selects a catalog per request, clients **MUST** key the cache by the selector they sent (for example, `io.modelcontextprotocol/server-variant`), including whether they omitted it. Servers **MUST** compute the tag using the variant they resolved.
+
+If an `experimental-ext-interceptors` mutator rewrites descriptors in a list, it **MUST** regenerate or remove the affected tags.
+
+#### Skills
+
+`ext-skills` has no invocation RPC. Clients read files through `resources/read` and can verify them using frontmatter and each file's `SkillResource.digest`.
 
 ## Rationale
 
-### Leaf-Only Tags and Server-Side Compound Prefixes vs. Collection Tags
+### Why Tag Individual Definitions?
 
-An alternative is to tag each discovery or list response and send a map of collection tags on every call, either instead of `primitiveTag` or alongside it. Tagging only the descriptors has three advantages:
+A change to a collection tag alone doesn't tell the server which tool changed. An individual tag lets it check the requested tool without keeping old catalogs. A gateway can forward one backend's tag without having to encode every backend's revision in a collection tag or keep a lookup table.
 
-- **One tag per call:** The client sends the target descriptor's tag in `primitiveTag` and mirrors it in `Mcp-Primitive-Tag` on Streamable HTTP. Neither the client nor the server needs to coordinate a collection-tag map with the descriptor tag.
-- **No catalog history:** With separate tags for `search` and `publish_report`, a replica can check either tool without knowing which other tools have changed. A server can still track shared state. For example, if `L1:S1` becomes `L2:S1`, the server can see that the catalog changed but `search` did not. It can run `search` once and ask the client to refresh `tools/list`.
-- **Gateways with multiple backends:** A gateway that advertises `G1:<backend-tag>` can strip `G1:` and forward the rest to the one backend handling the call. On the way back it restores the client's tag in `stale.tag`; the method names need no translation, even if the gateway renames tools. With one tag for the whole collection, the gateway would need to encode every backend's tag or keep a table mapping its tag to theirs.
+The trade-offs are:
 
-Compared with collection tags, per-primitive tags have four trade-offs:
+- List responses carry a tag per definition. With a shared membership prefix, adding or removing a tool changes every tag.
+- An empty list has nothing to tag. Clients cannot compare list tags across pages or check a catalog tag on `server/discover` or `subscriptions/listen`. They can still use `ttlMs` ([SEP-2549]) and `notifications/*/list_changed`.
+- Changes to server-wide instructions alone go undetected.
 
-1. **Prefix fan-out in compound mode:** When a server embeds a shared catalog prefix (`L1:`) in every leaf `tag`, adding or removing one primitive rewrites all *N* leaf `tag` strings in the next `*/list` response (roughly 25–75 bytes per descriptor before compression), although invocation-time request overhead remains strictly `O(1)` (`primitiveTag` carries one string). Servers prioritizing minimal `*/list` diff churn use pure per-primitive tags (`P1`) instead.
-2. **No standalone tags on `server/discover`, empty lists, or `subscriptions/listen`:** An empty list has no descriptor to tag. A client cannot check its catalog tag on `server/discover` or `subscriptions/listen`, but it can call a cached primitive without a separate freshness check. `ttlMs` ([SEP-2549]) and `notifications/*/list_changed` still apply. If a server includes an instructions revision in the tag, it can reject a call prepared under old instructions and ask the client to refresh both `tools/list` and `server/discover` before replanning.
-3. **Paginated list traversal:** Without a collection `tag` repeated on every `*/list` page envelope, clients cannot compare page-1 and page-2 envelope tags directly; invocations remain guarded at call time by each descriptor's own `primitiveTag` (and servers may optionally use snapshot cursors).
-4. **Progressive-disclosure group scoping:** Exposing the same tool across groups `A` and `B` yields identical tags in pure mode (`S1`) or group-specific tags (`A1:S1` vs. `B1:S1`) if a server prepends group membership prefixes.
+`tag` belongs on the descriptor rather than `BaseMetadata`, which would also give `Implementation` and `PromptArgument` their own tags. `Prompt.tag` covers the arguments together. A resource tag covers its definition, not the content of a read.
 
-### Optional, Non-Null, Non-Empty `tag` and Excluded Types
+### Why Must Clients Send Published Tags?
 
-Unlike `ttlMs`—where `0` has well-defined "immediately stale" semantics—`tag` has no valid dummy value. Making `tag` required on descriptors would push static or simple servers into emitting constant placeholder strings (`"default"` or `"1"`), actively masking real definition changes. Omitting `tag` cleanly signals that a server does not publish definition tags for that primitive. Typing `tag` as `string` (`@minLength 1`) rather than `string | null` matches MCP `schema.ts` conventions (`nextCursor`, `instructions`), and prevents empty-string ambiguity in `Mcp-Primitive-Tag`.
+A server that does not track changes can omit the tag rather than publish a placeholder like `"default"`. When a client uses a tagged definition, it sends the tag back. A gateway can then route the call without negotiating a capability, even if the backend does not enforce tags.
 
-`tag` is placed directly on `Tool`, `Prompt`, `Resource`, and `ResourceTemplate` rather than on `BaseMetadata`, `PromptArgument`, `ResourceContents`, or `ReadResourceResult`: `BaseMetadata` is also inherited by `Implementation` (`serverInfo`) and `PromptArgument`, sub-arguments of a `Prompt` are versioned atomically by `Prompt.tag`, and `ReadResourceResult` / `ResourceContents` carry dynamic read payloads rather than discovered definitions.
+### Why a Boolean Marker and an Error Code?
 
-### Mandatory Client Echo vs. Server Enforcement Policy
+A result marked stale means the server accepted the call. `-32030` means it did not run. Returning a replacement tag would invite clients to retry with old arguments and approvals.
 
-A server chooses whether to publish tags and whether to enforce them. A client that prepares a call from a tagged descriptor has no such choice: it pins and returns that tag. Otherwise, even a router or server talking to an updated client could not count on receiving `primitiveTag` without a separate capability flag. A static server can omit tags altogether; a gateway can route on `Mcp-Primitive-Tag`, and a service that cannot safely honor an old definition can reject the call before execution.
+The client already knows which request it sent. It keeps that context until the response arrives so it can choose the lists to refresh. For resource reads, that can mean refreshing two lists.
 
-### Staleness Hints (`stale: { methods, tag }`) and Tag Acquisition Invariant
+### Why Not HTTP `ETag`?
 
-Returning the server's new tag (`P2` or `L2:S1`) inside responses or `-32030` error payloads would invite buggy clients to copy the new tag onto a rejected request and retry blind—bypassing updated descriptions, annotations, and unit changes. Instead, `io.modelcontextprotocol/stale` (and `error.data.stale`) returns `{ methods, tag }`:
+MCP is an RPC protocol. It has no `tools/get` method or HTTP `GET` endpoint for an individual tool definition. Over Streamable HTTP, the client sends both `tools/list` and `tools/call` as `POST` requests to the same MCP endpoint.
 
-1. **`methods` names what to re-fetch:** Allows a server to name `"server/discover"` alongside `"tools/list"` when a `D1:` compound prefix detects `instructions` drift, and eliminates per-primitive target discriminators (`name`/`uri`/`uriTemplate`) so gateways renaming tools never break refresh routing.
-2. **`tag` echoes only the client's outdated `primitiveTag` (or `null`):** Makes responses and errors self-contained for concurrent refresh deduplication (`cachedDescriptor.tag === stale.tag`) and immediately exposes `tag: null` when a middlebox strips `_meta.primitiveTag`, while forcing clients to acquire new tags exclusively via `*/list`.
+An `ETag` on a `tools/list` response identifies the representation of the list, not the definition of `publish_report` within it. [`If-Match`](https://www.rfc-editor.org/rfc/rfc9110.html#section-13.1) checks the current representation of the HTTP resource at the target URI, not the tool named in the request body. A failed check returns `412 Precondition Failed` rather than allowing the server to run a compatible call and mark the result stale.
 
-### Streamable HTTP Request Mirroring vs. HTTP `ETag`
-
-Mirroring `primitiveTag` into `Mcp-Primitive-Tag` follows the same L7 routing architecture as [SEP-2243] (`Mcp-Method`, `Mcp-Name`, `Mcp-Param-*`): Envoy, NGINX, or cloud application load balancers can route in-flight calls to replicas serving matching tool or prefix revisions using singleton header match or prefix rules without buffering and parsing JSON-RPC request bodies, while origin validation (`-32020 HeaderMismatch`) prevents header–body desynchronization.
-
-HTTP `ETag` / `If-Match` ([RFC 9110 §13.1](https://www.rfc-editor.org/rfc/rfc9110.html#section-13.1)) was rejected as the wire mechanism for four reasons:
-
-1. MCP runs over `stdio` and custom transports that have no HTTP headers; preconditions must live in the JSON-RPC `_meta` layer first.
-2. An HTTP `ETag` identifies a selected HTTP representation (such as an entire compressed `POST /mcp` list response), whereas an invocation depends on a single logical MCP primitive definition (`Tool`, `Prompt`, `Resource`, or `ResourceTemplate`) fetched inside an earlier list RPC.
-3. Standard HTTP middleware (such as Apache `mod_deflate` or file-inode ETag generators) mutates or weakens `ETag` headers across compression encodings and replicas, breaking cross-replica equality.
-4. `If-Match` failure returns `412 Precondition Failed` without structured `stale` refresh targets or support for advisory `accept-stale` execution.
+Putting the tag in `_meta` also works over `stdio` and custom transports. Like `Mcp-Method` in [SEP-2243], `Mcp-Primitive-Tag` lets HTTP proxies route calls without reading the body.
 
 ## Backward Compatibility
 
-This proposal is additive and requires no capability flag. Against an older server that omits `tag` on descriptors, an upgraded client has no `tag` to pin and omits `primitiveTag` and `Mcp-Primitive-Tag`. If an upgraded client invokes a server that publishes `tag` without enforcing it (or after a rollback to a non-enforcing version while cached tags remain on disk), older servers permit unknown keys on `RequestMetaObject` and ignore unrecognized `Mcp-Primitive-Tag` HTTP headers per RFC 9110, while upgraded non-enforcing servers MUST likewise ignore unrecognized values in `primitiveTag` rather than returning `-32602`.
+No capability flag is required.
 
-Against an older client, an upgraded server's top-level descriptor `tag` fields are ignored or dropped on deserialization, and incoming invocations omit `primitiveTag`. (Note: SDK-based proxies built against pre-SEP schemas will drop top-level `tag` until updated to the new schema.) Servers MUST NOT return `-32030` (`DefinitionTagMismatchError`) when `io.modelcontextprotocol/protocolVersion` predates the protocol revision introducing this SEP, falling back instead to their untagged compatibility policy and each method's normal error reporting. When first introducing tags across a multi-replica fleet, servers **SHOULD** roll out in two phases—publishing `tag` across all replicas before enabling strict rejection of omitted `primitiveTag`—to avoid rejecting clients that discovered untagged definitions from older replicas. On Streamable HTTP, returning HTTP `409 Conflict` (with `Content-Type: application/json`) for `-32030` keeps definition mismatches distinct from `400 Bad Request` transport/header errors; clients supporting this protocol revision parse JSON-RPC error bodies on `409`.
+**Older servers.** If a server omits `tag`, an updated client sends neither `primitiveTag` nor `Mcp-Primitive-Tag`. After a rollback, clients may still have tagged definitions in their caches. Older servers allow unknown keys in `RequestMetaObject` and ignore unknown HTTP headers per RFC 9110. Updated servers that do not enforce tags **MUST** likewise ignore unrecognized `primitiveTag` values rather than return `-32602`.
+
+**Older clients.** Older clients ignore or drop `tag` and omit `primitiveTag`. SDK proxies built against earlier schemas may also drop `tag`. If `io.modelcontextprotocol/protocolVersion` predates this SEP, servers **MUST NOT** return `-32030`. They use their policy for untagged calls and report ordinary method errors.
+
+**Rolling upgrades.** Servers **SHOULD** publish tags on all replicas before requiring clients to send them. Otherwise, one replica could reject a call because another replica supplied an untagged definition.
 
 ## Security Implications
 
-### UI Metadata and Annotation Bypass
+### UI Metadata and Annotations
 
-Changes to `Tool._meta.ui` (`visibility`, `resourceUri`) or `Tool.annotations` (`destructiveHint`, `readOnlyHint`) alter host safety gates without changing `inputSchema`. Servers publishing primitive tags MUST include item-level `_meta` and `annotations` in descriptor `tag` computation, and servers gating destructive actions on updated annotations or UI visibility SHOULD reject calls carrying stale or missing `primitiveTag` with `-32030` before execution.
+A host may decide whether to ask for approval based on `Tool._meta.ui` (`visibility`, `resourceUri`) or `Tool.annotations` (`destructiveHint`, `readOnlyHint`). These can change without affecting `inputSchema`. Servers that publish tool tags **MUST** include the tool's `_meta` and `annotations` when computing the tag. If a destructive action depends on updated annotations or UI visibility, servers **SHOULD** reject stale or missing tags with `-32030` before execution.
 
-### Cross-Tenant Cache and Tag Isolation
+### Caller-Specific Definitions
 
-When a server filters `tools/list`, `prompts/list`, `resources/list`, or `resources/templates/list` by caller authorization—or embeds caller-visible catalog state in compound prefixes—descriptor `tag` values can reflect what that principal is permitted to see. Servers MUST set `cacheScope: "private"` on the enclosing list response whenever visibility or definitions vary by caller so shared proxies do not leak filtered catalogs or tags across principals, and MUST still enforce caller authorization on every invocation regardless of whether `primitiveTag` matches. Because `stale.tag` never contains the server's current tag, unauthenticated or lower-privileged callers probing `primitiveTag` cannot extract current tags from error responses. Because a match-versus-mismatch response can still confirm a guessed tag, servers publishing `cacheScope: "private"` collections SHOULD use keyed or high-entropy tags rather than guessable sequential counters.
+A tag can reveal which definitions a caller can see, particularly when it includes a catalog revision. Servers **MUST** set `cacheScope: "private"` on lists whose contents or visibility vary by caller. They **MUST** check authorization on every call, even when the tag matches.
 
-### Header–Body Desynchronization on Streamable HTTP
+Neither response tells the caller the current tag or names other methods or descriptors. A caller can still guess a tag and learn whether it matches. Servers publishing private collections **SHOULD** use keyed or high-entropy tags instead of sequential counters.
 
-If an L7 router steers requests using `Mcp-Primitive-Tag` while the MCP server evaluates `params._meta["io.modelcontextprotocol/primitiveTag"]` without cross-checking the header, a crafted request could route to a legacy replica via one header value while supplying a different `_meta` tag in the body. Mandatory equivalence validation between decoded `Mcp-Primitive-Tag` and `params._meta["io.modelcontextprotocol/primitiveTag"]` (`400 Bad Request` / `-32020 HeaderMismatch`) closes this split-brain vector. Intermediaries enforcing routing or policy on `Mcp-Primitive-Tag` SHOULD verify that `MCP-Protocol-Version` indicates a protocol version requiring header–body validation.
+### Conflicting HTTP Tags
 
-### Multi Round-Trip State Binding
+A caller could send one tag in `Mcp-Primitive-Tag` to reach an older replica and another in the request body for the server to check. The server rejects this mismatch with `400 Bad Request` and `-32020` (`HeaderMismatch`). Intermediaries that use the header for routing or policy **SHOULD** check that `MCP-Protocol-Version` requires the server to compare the header and body.
 
-In MRTR flows, a server that pauses for user input under definition `P1` and resumes on a replica running incompatible definition `P2` could misapply user input collected for `P1`'s prompt or schema. Binding the accepted `primitiveTag` inside integrity-protected `requestState` and verifying compatibility before executing the resumed action prevents cross-revision state confusion.
+### Resuming a Request on Another Replica
+
+A user may supply input for definition `P1` and reach a replica running `P2` on the next round trip. Recording the accepted tag in the integrity-protected `requestState` lets that replica check compatibility before it acts on the user's input.
 
 ## Reference Implementation
 
-Working client and server prototypes of per-tool `primitiveTag` pinning and enforcement are running across two open-source codebases:
-
-- **Client — [`evalstate/fast-agent`](https://github.com/evalstate/fast-agent)** ([PR #1143](https://github.com/evalstate/fast-agent/pull/1143), [PR #1144](https://github.com/evalstate/fast-agent/pull/1144)): Persists tagged `tools/list` catalogs and per-tool tags in a salted disk cache for zero-round-trip startup, pins the invoked tool's `primitiveTag` per prepared turn via context-local state (`PreparedToolTagContext`) so background refreshes and human-approval pauses cannot overwrite in-flight calls, refreshes without replaying on staleness hints, and invalidates/replans on `-32030` pre-execution tag mismatch errors.
-- **Server — [`huggingface/hf-mcp-server`](https://github.com/huggingface/hf-mcp-server)** ([PR #307](https://github.com/huggingface/hf-mcp-server/pull/307), building on earlier tag enforcement infrastructure from [PR #266](https://github.com/huggingface/hf-mcp-server/pull/266)–[PR #271](https://github.com/huggingface/hf-mcp-server/pull/271)): Computes deterministic SHA-256 `Tool` tags memoized per caller/header selection on stateless HTTP and supports configurable `reject`, `accept-stale`, and `ignore` enforcement modes on `io.modelcontextprotocol/primitiveTag`.
-
-Prior to upstream MCP SDK schema regeneration for top-level `tag` fields, both prototypes also mirror descriptor tags in `_meta` (excluding the `_meta` facsimile from canonical descriptor digests). Remaining prototype deltas relative to this specification are removing earlier dual-layer collection-tag fields in favor of leaf-only `tag` (with optional server-composed `<prefix>:<suffix>` compound tags), emitting and deduplicating `io.modelcontextprotocol/stale` across concurrent calls and `Mcp-Primitive-Tag` HTTP header mirroring.
+Earlier prototypes in [fast-agent #1143](https://github.com/evalstate/fast-agent/pull/1143) and [hf-mcp-server #307](https://github.com/huggingface/hf-mcp-server/pull/307) explored both collection and per-tool tags. They show how to cache definitions, pin a tag when preparing a call and reject a call before execution. Both predate the wire format proposed here.
 
 ### Conformance Test Plan (`sep-XXXX.yaml`)
 
-Per [SEP-2484](https://github.com/modelcontextprotocol/modelcontextprotocol/pull/2484), transitioning from `Accepted` to `Final` requires client and server scenarios in `modelcontextprotocol/conformance` with a `sep-XXXX.yaml` traceability manifest covering:
+[SEP-2484](https://github.com/modelcontextprotocol/modelcontextprotocol/pull/2484) requires client and server scenarios in `modelcontextprotocol/conformance` before the SEP moves from `Accepted` to `Final`. The `sep-XXXX.yaml` manifest maps those scenarios to these requirements:
 
 | Check ID | Role | Requirement Verified |
 | --- | --- | --- |
 | `tag-format-and-exclusions` | Server | `Tool`, `Prompt`, `Resource`, and `ResourceTemplate` emit non-empty string `tag` (or omit it); `DiscoverResult`, `List*Result` envelopes, `ReadResourceResult`, `BaseMetadata`, `PromptArgument`, and `ResourceContents` omit `tag`; caller-filtered lists set `cacheScope: "private"`. |
-| `client-pin-primitive-tag` | Client | Client captures target descriptor `tag` as an opaque string (without parsing prefixes/suffixes), sends a single `O(1)` `io.modelcontextprotocol/primitiveTag` on invocations, omits it when untagged, and preserves the pinned value when a background refresh updates the cache before transmission. |
-| `client-resource-read-modes` | Client | `resources/read` from a tagged `Resource` or `ResourceTemplate` sends `primitiveTag` set to that descriptor's `tag`; an unlisted URI read omits `primitiveTag`. |
-| `isolated-primitive-edit` | Client & Server | Editing one primitive in place changes its descriptor `tag` while leaving untouched primitives' `tag`s unchanged; calls to untouched primitives succeed with no `io.modelcontextprotocol/stale`, while incompatible calls to the edited primitive fail with `-32030` carrying `error.data.stale: { methods: ["tools/list"], tag: "<client-tag>" }` (or the matching list method). |
-| `server-reject-pre-execution` | Server | Stale or missing required `primitiveTag` (including drifted `ResourceTemplate` patterns or incompatible compound prefixes) returns JSON-RPC `-32030` (`DefinitionTagMismatchError`) before returning lookup or validation errors and before side effects (never `CallToolResult` with `isError: true`), echoing only the client's `primitiveTag` or `null` in `error.data.stale.tag` alongside non-empty `stale.methods`. |
-| `accept-stale-and-dedup` | Client & Server | Compatible stale call executes once with `result._meta["io.modelcontextprotocol/stale"]` (never containing the server's current tag); caches strip `stale` before storing `ReadResourceResult`; client never replays the call, deduplicates concurrent refreshes via `cachedDescriptor.tag === stale.tag` across simple and compound tags, bounds `-32030` no-progress retries, and never extends `ttlMs` without a fresh fetch. |
-| `mrtr-pinned-tag-retry` | Client & Server | Client echoes original pinned `primitiveTag` on MRTR retry with `inputResponses`/`requestState`, continues exchange on `InputRequiredResult._meta["io.modelcontextprotocol/stale"]`, and discards `requestState` if retry fails with `-32030`. |
-| `http-primitive-tag-and-ordering` | Client & Server | Client mirrors `primitiveTag` verbatim in singleton `Mcp-Primitive-Tag` (omitting the header when absent); server enforces stage order: malformed/out-of-charset/duplicate `Mcp-Primitive-Tag` or header–body mismatch -> `400`/`-32020`, stale tag -> `409`/`-32030` (parsed as JSON-RPC error by client), then `Mcp-Param-*` -> `400`/`-32020`. |
-| `backward-compat-version-guard` | Server | Non-enforcing server ignores unrecognized `primitiveTag` without `-32602`; enforcing server never returns `-32030` when `io.modelcontextprotocol/protocolVersion` predates this SEP. |
+| `client-pin-primitive-tag` | Client | Send only the target descriptor's `tag` as `io.modelcontextprotocol/primitiveTag`. Do not parse it or replace it if the cache changes before transmission. Omit it for untagged definitions. |
+| `client-resource-read-modes` | Client & Server | Pin the descriptor used (exact resource or template); a URI obtained directly omits the pin even if listed. Do not reject a read solely for absence of the pin. |
+| `isolated-primitive-edit` | Client & Server | With independent tags, editing one definition changes only its tag. Calls to unchanged primitives proceed normally. Reject calls using an incompatible definition with `-32030`. With a shared membership prefix, a membership change alone may produce a stale marker. Changing server-wide instructions alone does not change tags. |
+| `server-reject-pre-execution` | Client & Server | If the server cannot honor a tag or a required tag is missing, return `-32030` before lookup or validation errors, task creation, or side effects. Do not use `CallToolResult.isError`. The client needs no error data, tag, or method list. Stop if the target disappeared or the refresh made no progress. |
+| `accept-stale-and-dedup` | Client & Server | Return a compatible result once with `result._meta["io.modelcontextprotocol/stale"]: true`. Use the result without repeating or replanning the call. Remove the marker before caching. Its absence does not extend TTL. A delayed `P1` response does not evict `P2`. A call awaiting approval keeps its original tag. |
+| `mrtr-pinned-tag-retry` | Client & Server | Continue after an input request marked stale. Keep the initial tag or its absence on every round trip. Discard the old `requestState` on `-32030`. |
+| `http-primitive-tag-and-ordering` | Client & Server | Send one matching `Mcp-Primitive-Tag` header when `primitiveTag` is present and none otherwise. Check in order: malformed, duplicate, or mismatched header (`400`/`-32020`), rejected definition tag (`409`/`-32030`, parsed by the client as JSON-RPC), then `Mcp-Param-*` mismatch (`400`/`-32020`). |
+| `backward-compat-version-guard` | Server | Ignore unrecognized `primitiveTag` values without `-32602` when not enforcing tags. Never return `-32030` if `io.modelcontextprotocol/protocolVersion` predates this SEP. |
+| `resource-shadowing-refresh` | Client & Server | An exact resource takes precedence over an incompatible template, or vice versa. Reject before execution; invalidate both applicable list keys, including the previously empty or uncached list. A concurrent refresh of only the original list does not suppress the other fetch. |
+| `gateway-stale-forwarding` | Gateway & Client | Wrap an upstream tag and translate it in the request body and HTTP header. Forward the stale marker or mismatch error unchanged. The client chooses the public list without knowing the backend's tag format or name. |
+| `refresh-context-pagination` | Client | Choose lists from the original method and any extension mapping. Keep cache keys separate by authorization and selector. Combine concurrent fetches. Only a complete list fetched from page 1 counts as a refresh. |
+
+[SEP-2243]: https://github.com/modelcontextprotocol/modelcontextprotocol/pull/2243
+[SEP-2322]: https://github.com/modelcontextprotocol/modelcontextprotocol/pull/2322
+[SEP-2549]: https://github.com/modelcontextprotocol/modelcontextprotocol/pull/2549
+[SEP-2567]: https://github.com/modelcontextprotocol/modelcontextprotocol/pull/2567
+[transports-wg#77]: https://github.com/modelcontextprotocol/transports-wg/pull/77
