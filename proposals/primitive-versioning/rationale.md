@@ -1,0 +1,28 @@
+# Design Rationale & Decision Log: Primitive Versioning
+
+This document records settled design decisions for the peer Primitive Versioning SEPs ([`XXXX-collection-definition-tags.md`](XXXX-collection-definition-tags.md) and leaf-only [`XXXX-primitive-definition-tags.md`](XXXX-primitive-definition-tags.md)). Note: both SEPs now constrain `tag` to `^[A-Za-z0-9._~:+/=-]{1,256}$` (no Base64 sentinels), standardize `-32030` on HTTP `409 Conflict`, strip staleness hints before caching any `CacheableResult`, and Option B uses leaf-only `tag` + `StaleHint { methods, tag }` without `resourceTemplate` or collection tags.
+
+## 1. `tag` field type: optional, non-null, non-empty string (`tag?: string`)
+
+- **Optional, not required:** Unlike `ttlMs` (where `0` means "do not cache"), there is no meaningful dummy value for `tag`. Requiring `tag` would force static or simple servers to fabricate constant placeholders, which would actively mask drift. Omitting `tag` cleanly signals that the server does not emit definition tags.
+- **Not nullable (`string`, not `string | null`):** Matches MCP `schema.ts` conventions (optional fields such as `nextCursor` and `instructions` are omitted rather than `null`). Keeping `tag` non-null also preserves an unambiguous wire convention in `staleTags: { [method]?: string | null }`, where `null` specifically means "the client omitted a tag for this method."
+- **Non-empty (`@minLength 1`):** Rejects `""` as a valid tag value so empty strings cannot create ambiguity in header serialization (`Mcp-Known-Tags`) or truthiness checks.
+- **Why `TaggedCacheableResult` excludes `ReadResourceResult` (`resources/read`):** `resources/list` and `resources/templates/list` extend `TaggedCacheableResult`, while `ReadResourceResult` stays on `CacheableResult` (`ttlMs` and `cacheScope` only). `resources/read` returns resource *content* parameterized by `uri` rather than a parameterless definition catalog, has no downstream invocation that consumes it as a precondition, and would falsely imply conditional-GET / `304 Not Modified` content revalidation. Keeping `CacheableResult` untagged preserves it as the extension point for content-returning results (`ReadResourceResult`, `GetSkillResult`, `ReadResourceDirectoryResult`).
+
+## 2. Streamable HTTP request header mirroring (`Mcp-Known-Tags`)
+
+- **Mirror `knownTags` on Streamable HTTP requests:** When `params._meta["io.modelcontextprotocol/knownTags"]` is present on a Streamable HTTP request, clients **MUST** mirror it in a standard HTTP request header `Mcp-Known-Tags` using comma-separated `<method>=<encoded-tag>` pairs (with the existing `streamable-http.mdx` `=?base64?...?=` sentinel encoding for any tag value containing `,`, `=`, whitespace, non-ASCII, control characters, or matching the sentinel prefix).
+- **Why:** Enables L7 load balancers, API gateways, and rollout routers to steer requests to a replica serving the matching definition version without parsing JSON-RPC request bodies—the same design principle as SEP-2243 (`Mcp-Method`, `Mcp-Name`, `Mcp-Param-*`).
+- **Validation ordering:** Servers processing Streamable HTTP requests validate `Mcp-Known-Tags` against `params._meta["io.modelcontextprotocol/knownTags"]` as a standard transport header (`400 Bad Request`, `-32020 HeaderMismatch`) *before* evaluating definition tag freshness (`-32030 DefinitionTagMismatch`) and *before* evaluating tool-derived `Mcp-Param-*` headers.
+- **Why no HTTP response header (or `ETag`):** Streamable HTTP responses may be streamed over `text/event-stream` (SSE) or paginated across multiple HTTP exchanges, and HTTP `ETag` is bound to HTTP representation caching (RFC 9110) rather than logical MCP definition state.
+
+## 3. Client `MUST` return known tags when supplied
+
+- Whenever a server supplies a `tag` on a discovery or list response (`server/discover`, `tools/list`, `prompts/list`, `resources/list`, `resources/templates/list`), a client that prepares a subsequent request (`tools/call`, `prompts/get`, `resources/read`, or MRTR retries) using those discovered definitions **MUST** include those pinned tags in `params._meta["io.modelcontextprotocol/knownTags"]` (and mirror them in `Mcp-Known-Tags` on Streamable HTTP).
+- **Direct calls without prior discovery:** If a client invokes `resources/read` with a URI obtained outside `resources/list` / `resources/templates/list` (for example, from user input or a tool result) and holds no tag for those collections, there is no known tag to send, so the requirement does not apply for that collection.
+- **Proactive cache validation / reconnect catch-up:** Including `knownTags` on `server/discover` and `subscriptions/listen` remains optional (`MAY`) for clients without persisted caches, though clients holding cached tags can send them to detect drift in a single round trip or trigger immediate `notifications/*/list_changed` on reconnect.
+
+## 4. Scope of the two standalone SEPs
+
+- **Proposal 1 (Collection-only, standalone):** Covers collection `tag` on all five `TaggedCacheableResult` operations (`server/discover`, `tools/list`, `prompts/list`, `resources/list`, `resources/templates/list`), `knownTags` / `staleTags`, `-32030 DefinitionTagMismatch`, `Mcp-Known-Tags` HTTP header mirroring, MRTR tag pinning, and `subscriptions/listen` reconnect catch-up.
+- **Proposal 2 (Collection + Per-primitive, standalone):** Self-contained SEP including all of Proposal 1 plus per-primitive `tag` on the elements of each list (`Tool`, `Prompt`, `Resource`, `ResourceTemplate`), `primitiveTag` (and `Mcp-Primitive-Tag` on Streamable HTTP), `resourceTemplate` disambiguation, and `stalePrimitive`.
