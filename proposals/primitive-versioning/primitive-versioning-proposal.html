@@ -635,7 +635,7 @@ h3 {
 .dot-mute { background: var(--mute); }
 .outcome-col p { margin: 0 0 8px; font-size: var(--text-sm); color: var(--ink-secondary); }
 .outcome-col p:last-child { margin-bottom: 0; }
-.outcome-meta { font-family: var(--mono); font-size: 12px; color: var(--mute); }
+.outcome-meta { overflow-wrap: anywhere; font-family: var(--mono); font-size: 12px; color: var(--mute); }
 
 .catalog-stage {
   border: 1px solid var(--rule);
@@ -867,6 +867,7 @@ details.wire-details summary::-webkit-details-marker { display: none; }
   gap: 14px;
   margin-top: 12px;
 }
+.wire-pane, .wire-diff-col { min-width: 0; }
 .wire-pane h4 { margin: 0 0 6px; font-size: var(--text-sm); font-weight: 600; color: var(--ink-secondary); }
 .wire-pane pre {
   margin: 0;
@@ -1091,36 +1092,36 @@ details.wire-details[open] summary::before {
   <nav class="tabbar" role="tablist" aria-label="Proposal sections">
     <button type="button" class="tab" role="tab" id="tab-btn-problem" aria-selected="true" aria-controls="panel-problem" data-tab="problem">1. The problem</button>
     <button type="button" class="tab" role="tab" id="tab-btn-option-a" aria-selected="false" aria-controls="panel-option-a" data-tab="option-a">2. Option A: Collection tags</button>
-    <button type="button" class="tab" role="tab" id="tab-btn-option-b" aria-selected="false" aria-controls="panel-option-b" data-tab="option-b">3. Option B: Leaf primitive tags</button>
-    <button type="button" class="tab" role="tab" id="tab-btn-compare" aria-selected="false" aria-controls="panel-compare" data-tab="compare">4. Option A vs. B &amp; wire diff</button>
+    <button type="button" class="tab" role="tab" id="tab-btn-option-b" aria-selected="false" aria-controls="panel-option-b" data-tab="option-b">3. Option B: Per-primitive tags</button>
+    <button type="button" class="tab" role="tab" id="tab-btn-compare" aria-selected="false" aria-controls="panel-compare" data-tab="compare">4. Compare the proposals</button>
   </nav>
 
   <!-- TAB 1: THE PROBLEM -->
   <section class="tabpanel" id="panel-problem" role="tabpanel" aria-labelledby="tab-btn-problem">
     <div class="opening-prose">
       <p>
-        Clients discover a tool once and invoke it later &mdash; across a TTL cache, a saved startup cache, or a pause for user approval. A call can still pass input schema validation even when a tool&rsquo;s description, allowed enum options, or UI metadata has changed.
+        A tool can change while a client waits for approval. The arguments may still be valid.
       </p>
       <p><strong>
-        An ordinary <code>tools/call</code> request does not reliably identify the definition the client used.</strong>
+        A <code>tools/call</code> request alone doesn&rsquo;t tell the server which definition the client used.</strong>
       </p>
     </div>
 
     <div class="fix-strip" aria-label="Proposal summary">
       <div class="fix-strip-steps">
-        <strong>The shared fix:</strong>
-        <code>list &rarr; tag</code>
+        <strong>Both proposals:</strong>
+        <code>Get the tag</code>
         <span>&rarr;</span>
-        <code>prepare &rarr; pin</code>
+        <code>Save it with the call</code>
         <span>&rarr;</span>
-        <code>call &rarr; echo</code>
+        <code>Send it</code>
         <span>&rarr;</span>
-        <code>server &rarr; run / run+stale / reject (-32030)</code>
+        <code>Check before running</code>
       </div>
       <div class="fix-strip-links">
         <a href="?tab=option-a" data-goto-tab="option-a">Option A (list)</a>
         <span>&middot;</span>
-        <a href="?tab=option-b" data-goto-tab="option-b">Option B (leaf)</a>
+        <a href="?tab=option-b" data-goto-tab="option-b">Option B (definition)</a>
         <span>&middot;</span>
         <a href="?tab=compare" data-goto-tab="compare">Compare &rarr;</a>
       </div>
@@ -1128,17 +1129,17 @@ details.wire-details[open] summary::before {
 
     <div class="section-block">
       <div class="section-head">
-        <h2>Silent drift on a valid call</h2>
+        <h2>When valid calls go wrong</h2>
         <div class="segmented" role="radiogroup" aria-label="Drift scenario">
-          <button type="button" role="radio" aria-checked="true" data-drift="unit">Description / enum drift</button>
-          <button type="button" role="radio" aria-checked="false" data-drift="metadata">Metadata-only change</button>
+          <button type="button" role="radio" aria-checked="true" data-drift="unit">Changed definition</button>
+          <button type="button" role="radio" aria-checked="false" data-drift="metadata">New UI metadata</button>
           <button type="button" role="radio" aria-checked="false" data-drift="approval">Paused for approval</button>
         </div>
       </div>
 
       <div class="drift-flow" id="drift-diagram">
         <div class="flow-step">
-          <div class="flow-step-title">Client prepared from v1</div>
+          <div class="flow-step-title">Client used v1</div>
           <div class="flow-code" id="d-client-code"></div>
           <p class="flow-detail" id="d-client-desc"></p>
         </div>
@@ -1148,7 +1149,7 @@ details.wire-details[open] summary::before {
         <div class="flow-step">
           <div class="flow-step-title">On the wire</div>
           <div class="flow-code" id="d-wire-code"></div>
-          <p class="flow-verdict-neutral" id="d-wire-verdict">Valid schema. Says nothing about v1.</p>
+          <p class="flow-verdict-neutral" id="d-wire-verdict">The arguments are valid.</p>
           <p class="flow-detail" id="d-wire-desc"></p>
         </div>
 
@@ -1162,7 +1163,7 @@ details.wire-details[open] summary::before {
         </div>
       </div>
       <p class="drift-footnote">
-        <strong>Chained tools and outputs too:</strong> A change to one tool can silently break another (e.g., Tool A returns dollars while Tool B switches to cents), or return <code>structuredContent</code> matching a new <code>outputSchema</code> after the side effect already ran.
+        <strong>What if two tools disagree on units?</strong> One returns a price in dollars. The other now charges in cents. Both calls pass validation, but the customer pays five cents instead of $5.
       </p>
     </div>
 
@@ -1171,43 +1172,43 @@ details.wire-details[open] summary::before {
       <div class="section-head">
         <h2>Where mismatches happen in production</h2>
         <div class="segmented" role="radiogroup" aria-label="Deployment topology">
-          <button type="button" role="radio" aria-checked="true" data-topo="single">1. In-place / cache</button>
-          <button type="button" role="radio" aria-checked="false" data-topo="rolling">2. Rolling deploy (LB)</button>
-          <button type="button" role="radio" aria-checked="false" data-topo="gateway">3. 1:N proxy / gateway</button>
+          <button type="button" role="radio" aria-checked="true" data-topo="single">1. Single server</button>
+          <button type="button" role="radio" aria-checked="false" data-topo="rolling">2. Rolling update</button>
+          <button type="button" role="radio" aria-checked="false" data-topo="gateway">3. Gateway</button>
         </div>
       </div>
       <div id="topo-active-wrap"></div>
     </div>
 
     <div class="section-block">
-      <h2>Why caching, TTLs, and notifications aren&rsquo;t enough</h2>
+      <h2>Why a cache refresh can miss a change</h2>
       <div class="three-col-grid">
         <div class="hairline-col">
-          <h3>TTLs are hints, not guarantees</h3>
-          <p><code>ttlMs</code> hints how long a list may be reused; the server can deploy sooner, and clients often reuse saved startup caches to cut latency.</p>
+          <h3>The list hasn&rsquo;t expired</h3>
+          <p><code>ttlMs</code> tells the client how long it can reuse a list. The server can change a tool before that time is up.</p>
         </div>
         <div class="hairline-col">
-          <h3>Notifications miss rollouts &amp; still race</h3>
-          <p><code>subscriptions/<wbr>listen</code> stays pinned to one pod during a rolling deploy while <code>tools/call</code> already hits new pods &mdash; and definitions can still change between lookup and call.</p>
+          <h3>Different replicas handle requests</h3>
+          <p>During a rollout, <code>subscriptions/<wbr>listen</code> can stay connected to an old replica while a new one handles <code>tools/call</code>.</p>
         </div>
         <div class="hairline-col">
-          <h3>Prepared work outlives the cache</h3>
-          <p>A call waiting for user approval still reflects <code>v1</code> even if a background refresh updates the local cache to <code>v2</code> before the user clicks Approve.</p>
+          <h3>A call is waiting for approval</h3>
+          <p>A refresh can fetch <code>v2</code> while the user reviews a call prepared with <code>v1</code>. The call keeps its original tag, even if the server asks for more input.</p>
         </div>
       </div>
 
       <div class="takeaway-grid">
-        <p><strong>Why not expand-and-contract schemas?</strong> Phased schema rollouts protect argument shapes, but cannot detect silent enum/description drift, new UI metadata, or calls built from stale startup caches.</p>
-        <p><strong>Why not HTTP <code>ETag</code> / <code>If-Match</code>?</strong> MCP is transport-agnostic (including <code>stdio</code> without HTTP headers), and HTTP ETags describe a single HTTP resource rather than the RPC definitions a tool call depends on.</p>
+        <p><strong>What if the server still accepts the old arguments?</strong> That helps during a rollout, but the server still can&rsquo;t tell which options or approval steps the client saw.</p>
+        <p><strong>Why not HTTP <code>ETag</code> and <code>If-Match</code>?</strong> MCP has no <code>GET</code> for an individual tool. Both <code>tools/list</code> and <code>tools/call</code> use <code>POST</code> at the same URL. <code>If-Match</code> checks the resource at that URL, not the tool named in the request.</p>
       </div>
     </div>
 
     <footer class="guardrails">
       <p class="guardrail-note">
-        <strong>Beyond tools:</strong> The same gap affects <code>prompts</code> (arguments added while a user fills out a form) and <code>resource</code> descriptors / URI templates. Under Option A, extensions like <code>skills/list</code> (<a href="https://skills.extensions.modelcontextprotocol.io/specification/beta/skills#integrity-and-verification" target="_blank" rel="noopener noreferrer">Skills extension</a>) can also opt into list tags; under Option B, <code>ext-skills</code> is out of scope because skills have no invocation RPC and verify files via manifest digests.
+        <strong>Beyond tools.</strong> Both proposals cover changes to prompt arguments, resources and URI templates. The <a href="https://skills.extensions.modelcontextprotocol.io/specification/beta/skills#integrity-and-verification" target="_blank" rel="noopener noreferrer">Skills extension</a> can opt into Option A for <code>skills/list</code>. Skills have no invocation method for Option B to check.
       </p>
       <p class="guardrail-note">
-        <strong>Two peer proposals:</strong> Both share one pre-execution safety model. Compare <a href="?tab=option-a" data-goto-tab="option-a"><strong>Option A: Collection tags</strong></a> (<a href="XXXX-collection-definition-tags.md"><code>XXXX-collection-definition-tags.md</code></a>) and <a href="?tab=option-b" data-goto-tab="option-b"><strong>Option B: Leaf primitive tags</strong></a> (<a href="XXXX-primitive-definition-tags.md"><code>XXXX-primitive-definition-tags.md</code></a>), or jump to <a href="?tab=compare" data-goto-tab="compare"><strong>Option A vs. B &amp; wire diff</strong></a>.
+        <strong>Read the proposals:</strong> <a href="?tab=option-a" data-goto-tab="option-a"><strong>Option A: Collection tags</strong></a> (<a href="XXXX-collection-definition-tags.md"><code>XXXX-collection-definition-tags.md</code></a>) and <a href="?tab=option-b" data-goto-tab="option-b"><strong>Option B: Per-primitive tags</strong></a> (<a href="XXXX-primitive-definition-tags.md"><code>XXXX-primitive-definition-tags.md</code></a>), or <a href="?tab=compare" data-goto-tab="compare"><strong>compare them side by side</strong></a>.
       </p>
     </footer>
   </section>
@@ -1216,64 +1217,61 @@ details.wire-details[open] summary::before {
   <section class="tabpanel" id="panel-option-a" role="tabpanel" aria-labelledby="tab-btn-option-a" hidden>
     <div class="sol-lead">
       <p>
-        Put one opaque <code>tag</code> on each cacheable list response (<code>tools/list</code>, <code>server/discover</code>, <code>prompts/list</code>, <code>resources/list</code>). When a client prepares a call, it pins that tag and echoes it in <code>knownTags</code> &mdash; even if its local cache refreshes before the call is sent.
+        The server can tag a whole list or a <code>server/discover</code> result. The client saves the tags it used to prepare a call and sends them in <code>knownTags</code>, even if its cache has since changed.
       </p>
       <p>
-        The server checks the tag before execution and does one of three things: reject before running, run once and signal stale, or ignore for backwards compatibility.
+        Choose a response to see what happens when the client and server have different list tags.
       </p>
     </div>
 
     <div class="sol-block">
       <div class="sol-block-head">
-        <h2>Tag the list, echo it on the call <span class="shared-pill">Same 3-outcome lifecycle in both options</span></h2>
+        <h2>How the server handles a call <span class="shared-pill">Applies to both options</span></h2>
         <div class="segmented" role="radiogroup" aria-label="Server response mode">
           <button type="button" role="radio" aria-checked="true" data-mode="reject">Reject before running</button>
-          <button type="button" role="radio" aria-checked="false" data-mode="accept">Accept + signal stale</button>
-          <button type="button" role="radio" aria-checked="false" data-mode="ignore">Ignore (legacy compat)</button>
+          <button type="button" role="radio" aria-checked="false" data-mode="accept">Run and flag the change</button>
+          <button type="button" role="radio" aria-checked="false" data-mode="ignore">Ignore the tag</button>
         </div>
       </div>
       <p class="sol-intro" id="base-intro"></p>
       <div class="sol-diagram-wrap" id="base-svg-wrap"></div>
 
-      <div class="outcomes-grid" aria-label="Server response semantics">
+      <div class="outcomes-grid" aria-label="What the client does next">
         <div class="outcome-col">
-          <h3><span class="dot dot-warn"></span>Reject before running</h3>
-          <p>When the server cannot safely honor the older definition, it rejects before side effects and echoes only the client&rsquo;s outdated tag (<code>L1</code>). The client refreshes, rebuilds, and decides whether to retry.</p>
-          <p class="outcome-meta">HTTP 409 · error -32030 · data.staleTags</p>
+          <h3><span class="dot dot-warn"></span>Call rejected</h3>
+          <p>The call didn&rsquo;t run. Before trying again, refresh the named lists and reconsider the arguments and approvals.</p>
+          <p class="outcome-meta">HTTP 409 · error -32030 · error.data.staleMethods</p>
         </div>
         <div class="outcome-col">
-          <h3><span class="dot dot-ok"></span>Accept + signal stale</h3>
-          <p>When the server can still honor the call (compatible edit, shim, or unchanged tool), it runs once and marks <code>L1</code> stale in result metadata so the client refreshes without repeating the call.</p>
-          <p class="outcome-meta">result._meta.staleTags · do not replay</p>
+          <h3><span class="dot dot-ok"></span>Call accepted</h3>
+          <p>Use the result. Refresh the named lists for future calls without repeating this one.</p>
+          <p class="outcome-meta"><code>result._meta["io.modelcontextprotocol/staleMethods"]</code></p>
         </div>
         <div class="outcome-col">
-          <h3><span class="dot dot-mute"></span>Ignore (backwards compat)</h3>
-          <p>Older servers ignore unknown <code>_meta</code> keys, and servers may accept untagged calls from older clients during rollout (and never reject untagged <code>resources/read</code> calls).</p>
-          <p class="outcome-meta">200 OK · gradual adoption</p>
+          <h3><span class="dot dot-mute"></span>Tag ignored</h3>
+          <p>Handle the response normally. Without a tag check, the client can&rsquo;t tell which definition the server used.</p>
+          <p class="outcome-meta">200 OK · no tag check</p>
         </div>
       </div>
 
       <div class="guardrails" style="border-top:0; padding-top:14px">
         <p class="guardrail-note">
-          <strong>Tags are only obtained by reading definitions:</strong> Errors and stale hints never return the new tag (<code>L2</code>) &mdash; only the outdated tag the call used (<code>L1</code>). Because the only way to obtain <code>L2</code> is by calling <code>tools/list</code>, a client can never swap in <code>L2</code> and retry blind, and parallel calls reduce to one check: <em>refresh only if your cache still holds <code>L1</code></em>.
+          <strong>Which lists changed?</strong> <code>staleMethods</code> names the lists to refresh, for example <code>["tools/list"]</code>. Compare each tag in the request with the cached tag to avoid repeating a refresh. New tags come from the lists themselves.
         </p>
         <p class="guardrail-note">
-          <strong>Stateless 1-RTT catch-up too:</strong> Sending <code>knownTags</code> on <code>server/discover</code> or when opening <code>subscriptions/<wbr>listen</code> lets any stateless replica compare tags immediately and emit <code>list_changed</code> without session history &mdash; complementing call-time checks during rolling deploys.
+          <strong>Reconnecting?</strong> Send <code>knownTags</code> with <code>server/discover</code> or when opening <code>subscriptions/<wbr>listen</code>. The server can report changes in the discovery result or send a <code>list_changed</code> notification.
         </p>
       </div>
 
       <details class="wire-details">
-        <summary>Show 3-pane wire JSON for Option A</summary>
+        <summary>Show the JSON for Option A</summary>
         <div class="wire-grid-3" id="wire-excerpts-list"></div>
-        <p class="drift-footnote" style="margin-top:8px"><strong>Attribution:</strong> <code>ttlMs</code> is from the <a href="https://modelcontextprotocol.io/specification/draft/server/utilities/caching" target="_blank" rel="noopener noreferrer">MCP caching draft</a>; highlighted fields (<code>tag</code>, <code>knownTags</code>, <code>staleTags</code>, <code>-32030</code>) are defined in <a href="XXXX-collection-definition-tags.md"><code>XXXX-collection-definition-tags.md</code></a>.</p>
+        <p class="drift-footnote" style="margin-top:8px"><code>ttlMs</code> comes from the <a href="https://modelcontextprotocol.io/specification/draft/server/utilities/caching" target="_blank" rel="noopener noreferrer">MCP caching draft</a>. See <a href="XXXX-collection-definition-tags.md"><code>XXXX-collection-definition-tags.md</code></a>.</p>
       </details>
 
       <div class="sol-footnote">
         <p>
-          <strong>Reference implementation:</strong> End-to-end collection tagging is running between <a href="https://github.com/evalstate/fast-agent/pull/1143" target="_blank" rel="noopener noreferrer"><code>fast-agent</code> (#1143)</a> and <a href="https://github.com/huggingface/hf-mcp-server/pull/307" target="_blank" rel="noopener noreferrer"><code>hf-mcp-server</code> (#266, #307)</a> &mdash; supporting zero-round-trip startup caching, turn-pinned call tags across approval pauses, <code>staleTags</code> hints, and pre-execution rejection.
-        </p>
-        <p>
-          <strong>Next:</strong> Open <a href="?tab=option-b" data-goto-tab="option-b"><strong>Option B: Leaf primitive tags</strong></a> to see how tagging each descriptor directly enables stateless per-tool verification and stateless 1:N gateway prefix wrapping.
+          <strong>Next:</strong> <a href="?tab=option-b" data-goto-tab="option-b"><strong>Option B: Per-primitive tags</strong></a> shows what happens when only one tool changes.
         </p>
       </div>
     </div>
@@ -1283,35 +1281,41 @@ details.wire-details[open] summary::before {
   <section class="tabpanel" id="panel-option-b" role="tabpanel" aria-labelledby="tab-btn-option-b" hidden>
     <div class="sol-lead">
       <p>
-        Put an opaque <code>tag</code> on each tool, prompt, resource, or template instead of on the list. Every call echoes just that target&rsquo;s <code>primitiveTag</code> &mdash; one string in <code>_meta</code> and one singleton <code>Mcp-Primitive-Tag</code> HTTP header.
+        The server can tag each tool, prompt, resource or template. The client saves the tag when it prepares the call and sends it as <code>primitiveTag</code> in <code>_meta</code>. On Streamable HTTP it also sends the tag in <code>Mcp-Primitive-Tag</code>.
       </p>
       <p>
-        <strong>Because clients only ever compare exact opaque equality (<code>===</code>)</strong>, servers and 1:N gateways can pack private prefixes into that single string with zero client parsing.
+        <strong>Was the call accepted?</strong> <code>stale: true</code> means the server accepted the call. Use the result without repeating the call. Error <code>-32030</code> means the call didn&rsquo;t run.
       </p>
       <p>
-        <strong>Why return <code>methods</code> with a stale tag?</strong> The tag tells the client which version it used, not what to refresh. Suppose a <code>tools/call</code> is rejected because the server&rsquo;s instructions changed. If the client guesses <code>tools/list</code> from the call, it can get a new tool tag and still replan using the old instructions. Returning <code>methods: ["tools/list", "server/discover"]</code> tells it to refresh both, without decoding the tag or guessing which cache the server means.
+        <strong>Which lists need refreshing?</strong> Use the original request: <code>tools/list</code> for a tool, <code>prompts/list</code> for a prompt. A resource read can involve two lists.
       </p>
     </div>
 
-    <!-- NEW Centerpiece Diagram: Opaque Tag Anatomy & 1:N Gateway Peeling -->
+    <div class="sol-block">
+      <h2>What changes a resource tag?</h2>
+      <p class="sol-intro"><code>weather://london</code> can return 15°C at 10am and 17°C at 11am with the same tag. The tag covers the definition, not the reading. If the advertised units change from Celsius to Fahrenheit, the tag changes too.</p>
+      <p class="sol-intro">Suppose the client used <code>weather://{city}</code> to request London&rsquo;s weather. The server may now list <code>weather://london</code> separately. On a stale result or mismatch, refresh both <code>resources/list</code> and <code>resources/templates/list</code> where applicable, even if one was empty or uncached.</p>
+    </div>
+
+    <!-- Gateway example -->
     <div class="sol-block" style="margin-top:16px">
-      <h2>Opaque tag anatomy &amp; stateless 1:N gateway peeling</h2>
+      <h2>How gateways handle tags</h2>
       <p class="sol-intro">
-        The client treats <code>G1:L1:R1</code> as an unparsed opaque string. Each hop peels only the prefix it minted, forwards the inner tag in <code>O(1)</code> with zero mapping state, and re-wraps <code>stale.tag</code> on the way back.
+        Clients compare tags as opaque strings. A gateway can add its own prefix and remove it before forwarding the call.
       </p>
       <div class="sol-diagram-wrap" id="anatomy-svg-wrap"></div>
 
       <div class="req-grid" style="margin-top:14px">
         <div class="req-cell">
-          <h3>Pure leaf tags (<code id="b-pure-code">R1 &rarr; R2</code>) &amp; coupled tools</h3>
+          <h3>Individual tags (<code id="b-pure-code">R1 &rarr; R2</code>)</h3>
           <p>
-            Hash only the individual descriptor. Editing one tool leaves untouched tools at their existing tags with zero background re-lists. For <strong>coupled tools</strong> (e.g., shared enum or unit conventions), include the shared contract input in both tools&rsquo; digests so they bump together.
+            Editing a tool changes its tag. If two tools share a convention, such as prices in cents, changing the unit can change both tags.
           </p>
         </div>
         <div class="req-cell">
-          <h3>Optional compound prefixes (<code id="b-comp-code">L1:M1</code> / <code>D1:L1:M1</code>)</h3>
+          <h3>Compound tags (<code id="b-comp-code">L1:M1</code>)</h3>
           <p>
-            Prepend a catalog-membership prefix (<code>L1:</code>) so stateless replicas verify <code>M1 = M1</code>, run once, and return advisory <code>stale: { methods: ["tools/list"], tag: "<span id="b-stale-tag">L1:M1</span>" }</code>. Prepend a <code>server/discover</code> instructions prefix (<code>D1:</code>) to reject incompatible instruction drift pre-execution (<code>-32030</code>) with <code>methods: ["tools/list", "server/discover"]</code>.
+            The first part tracks catalog membership. The second tracks the tool. Adding a tool changes only the first part for existing tools.
           </p>
         </div>
       </div>
@@ -1319,18 +1323,15 @@ details.wire-details[open] summary::before {
 
     <!-- Mechanics table -->
     <div class="sol-block">
-      <h2>One tag on every call &mdash; pure, compound, or gateway-wrapped</h2>
-      <p class="sol-intro">
-        Every invocation carries one pinned <code>primitiveTag</code> (mirrored verbatim in <code>Mcp-Primitive-Tag</code> on Streamable HTTP).
-      </p>
+      <h2>When can the server run the call?</h2>
       <div class="spec-table-wrap">
         <table class="spec-table">
           <thead>
             <tr>
               <th>Client sends on <code>tools/call</code></th>
-              <th>Server / gateway state</th>
+              <th>What changed?</th>
               <th>Execution</th>
-              <th>Staleness signal on wire</th>
+              <th>Response and next step</th>
             </tr>
           </thead>
           <tbody id="mechanics-tbody"></tbody>
@@ -1341,23 +1342,24 @@ details.wire-details[open] summary::before {
     <!-- Parallel tool calls dedup -->
     <div class="sol-block">
       <div class="race-subblock" style="margin-top:0">
-        <h3>Handling parallel tool calls (applies to both options)</h3>
+        <h3>Two calls, one refresh</h3>
         <p class="race-copy" id="race-copy"></p>
         <div class="sol-diagram-wrap" id="race-svg-wrap"></div>
+        <p class="race-copy">The stale marker applies to this request, not the content. Remove it before caching the result. Calls awaiting approval or more input keep their original tags on every round trip.</p>
       </div>
 
       <details class="wire-details">
-        <summary>Show 3-pane wire JSON for Option B</summary>
+        <summary>Show the JSON for Option B</summary>
         <div class="wire-toolbar">
           <div class="segmented" role="radiogroup" aria-label="Option B wire example">
-            <button type="button" role="radio" aria-checked="true" data-wire="untouched">Untouched tool (pure)</button>
+            <button type="button" role="radio" aria-checked="true" data-wire="untouched">Unchanged tool</button>
             <button type="button" role="radio" aria-checked="false" data-wire="added" id="wire-btn-added">Tool added (compound)</button>
-            <button type="button" role="radio" aria-checked="false" data-wire="edited">Edited tool (reject 409)</button>
-            <button type="button" role="radio" aria-checked="false" data-wire="gateway">1:N Gateway (peel &amp; re-wrap)</button>
+            <button type="button" role="radio" aria-checked="false" data-wire="edited">Edited tool (409)</button>
+            <button type="button" role="radio" aria-checked="false" data-wire="gateway">Via a gateway</button>
           </div>
         </div>
         <div class="wire-grid-3" id="wire-excerpts-scale"></div>
-        <p class="drift-footnote" style="margin-top:8px"><strong>Attribution:</strong> <code>ttlMs</code> is from the <a href="https://modelcontextprotocol.io/specification/draft/server/utilities/caching" target="_blank" rel="noopener noreferrer">MCP caching draft</a>; highlighted fields (<code>Tool.tag</code>, <code>primitiveTag</code>, <code>stale</code>, <code>-32030</code>) are defined in <a href="XXXX-primitive-definition-tags.md"><code>XXXX-primitive-definition-tags.md</code></a>.</p>
+        <p class="drift-footnote" style="margin-top:8px"><code>ttlMs</code> comes from the <a href="https://modelcontextprotocol.io/specification/draft/server/utilities/caching" target="_blank" rel="noopener noreferrer">MCP caching draft</a>. See <a href="XXXX-primitive-definition-tags.md"><code>XXXX-primitive-definition-tags.md</code></a>.</p>
       </details>
     </div>
   </section>
@@ -1366,28 +1368,26 @@ details.wire-details[open] summary::before {
   <section class="tabpanel" id="panel-compare" role="tabpanel" aria-labelledby="tab-btn-compare" hidden>
     <div class="sol-lead">
       <p>
-        Option A and Option B are <strong>peer alternatives</strong> &mdash; Option B does not build on Option A. Both share the same pre-execution safety model, preparation-time pinning, HTTP <code>409</code> / <code>-32030</code> rejection, and tag acquisition invariant. They differ in <strong>where <code>tag</code> lives</strong>.
+        <strong>Option A tags the list.</strong> The server names the lists to refresh. <strong>Option B tags each definition.</strong> The client identifies the lists from the original request.
       </p>
     </div>
 
     <!-- Explicit Decision Cards -->
     <div class="tradeoff-grid" style="margin-top:14px">
       <div class="tradeoff-col">
-        <h3>Choose Option A (Collection tags) if&hellip; <span class="decision-card-tag">List envelope</span></h3>
+        <h3>When to use collection tags <span class="decision-card-tag">Option A</span></h3>
         <ul>
-          <li>Your catalogs are <strong>small or deployed atomically</strong>, and you want the smallest discovery payload (1 tag per list instead of <em>N</em> leaf tags).</li>
-          <li>You want <strong>1-RTT startup &amp; reconnect catch-up</strong> via <code>knownTags</code> on <code>server/discover</code> and <code>subscriptions/<wbr>listen</code>.</li>
-          <li>You want native client-side detection of <strong>cross-page pagination skew</strong> and empty-list changes.</li>
-          <li>Catalog-wide invalidation on any edit (or server-side tag history for <code>accept-stale</code>) is acceptable.</li>
+          <li>You deploy the catalog as a unit and want one tag per list.</li>
+          <li>You need to check for changes on startup or reconnect.</li>
+          <li>You need to compare pages or tag an empty list.</li>
         </ul>
       </div>
       <div class="tradeoff-col">
-        <h3>Choose Option B (Leaf primitive tags) if&hellip; <span class="decision-card-tag">Leaf descriptors</span></h3>
+        <h3>When to use per-primitive tags <span class="decision-card-tag">Option B</span></h3>
         <ul>
-          <li>You run <strong>large, per-caller-filtered, or rolling-deploy catalogs</strong> where editing 1 of 5,000 tools shouldn&rsquo;t invalidate untouched callers.</li>
-          <li>Stateless replicas must verify untouched calls in <strong><code>O(1)</code> with zero catalog history</strong>.</li>
-          <li>You operate <strong>1:N aggregating gateways</strong> that need stateless <code>G1:&lt;backend-tag&gt;</code> prefix wrapping across hops.</li>
-          <li>You prefer a minimal wire surface: one <code>primitiveTag</code> string, one singleton <code>Mcp-Primitive-Tag</code> header, and optional server-private compound prefixes.</li>
+          <li>Your tools change independently.</li>
+          <li>Replicas need to check calls without keeping old catalogs.</li>
+          <li>A gateway needs to forward each tool&rsquo;s tag to its backend.</li>
         </ul>
       </div>
     </div>
@@ -1395,15 +1395,15 @@ details.wire-details[open] summary::before {
     <!-- Interactive 52-Tool Blast-Radius Visualizer -->
     <div class="sol-block">
       <div class="sol-block-head">
-        <h2>52-tool catalog under each kind of change</h2>
+        <h2>What changes in a catalog of 52 tools?</h2>
         <div class="control-cluster">
           <div class="segmented" role="radiogroup" aria-label="Catalog change">
-            <button type="button" role="radio" aria-checked="true" data-change="edit">Edit 2 coupled tools</button>
-            <button type="button" role="radio" aria-checked="false" data-change="add">Add 1 tool</button>
+            <button type="button" role="radio" aria-checked="true" data-change="edit">Edit two related tools</button>
+            <button type="button" role="radio" aria-checked="false" data-change="add">Add a tool</button>
           </div>
           <div class="segmented" role="radiogroup" aria-label="Tagging mode">
             <button type="button" role="radio" aria-checked="false" data-gran="list">Option A: Collection</button>
-            <button type="button" role="radio" aria-checked="true" data-gran="pure">Option B: Pure leaf</button>
+            <button type="button" role="radio" aria-checked="true" data-gran="pure">Option B: Individual</button>
             <button type="button" role="radio" aria-checked="false" data-gran="compound">Option B: Compound</button>
           </div>
         </div>
@@ -1420,50 +1420,50 @@ details.wire-details[open] summary::before {
 
     <!-- Clean Side-by-Side Wire Changes Diff (Structure 2's Tab 4 gem!) -->
     <div class="sol-block">
-      <h2>Wire changes side by side</h2>
+      <h2>Requests and responses</h2>
       <p class="sol-intro">
-        The exact protocol surface added by each proposal on <code>tools/list</code>, <code>tools/call</code> (plus Streamable HTTP header), and stale / <code>-32030</code> responses.
+        Both proposals use JSON-RPC error <code>-32030</code> for a rejected call. On Streamable HTTP, the server returns <code>409 Conflict</code> unless it has already started streaming.
       </p>
       <div class="wire-diff-grid" id="wire-diff-grid"></div>
     </div>
 
     <!-- Question-led Comparison Table -->
     <div class="sol-block">
-      <h2>Key trade-offs at a glance</h2>
+      <h2>How the options differ</h2>
       <div class="spec-table-wrap">
         <table class="spec-table">
           <thead>
             <tr>
               <th>Question</th>
               <th>Option A: Collection tags</th>
-              <th>Option B: Leaf primitive tags</th>
+              <th>Option B: Per-primitive tags</th>
             </tr>
           </thead>
           <tbody>
             <tr>
               <td><strong>Where does <code>tag</code> live?</strong></td>
-              <td>Collection envelopes (<code>DiscoverResult</code>, <code>List*Result</code>). Excluded on <code>ReadResourceResult</code> and leaf descriptors.</td>
-              <td>Leaf descriptors only (<code>Tool</code>, <code>Prompt</code>, <code>Resource</code>, <code>ResourceTemplate</code>). Excluded on all <code>*Result</code> envelopes.</td>
+              <td>On <code>DiscoverResult</code> and <code>List*Result</code>, including empty lists.</td>
+              <td>On each <code>Tool</code>, <code>Prompt</code>, <code>Resource</code> or <code>ResourceTemplate</code>.</td>
             </tr>
             <tr>
-              <td><strong>What does one edit invalidate?</strong></td>
-              <td>Any edit rotates <code>L1 &rarr; L2</code>; stateless replicas need catalog history to prove untouched tools are safe.</td>
-              <td>Pure leaf tags isolate edits with zero churn; compound tags (<code>L1:T1</code>) prove untouched tools safe in <code>O(1)</code> and hint a lazy re-list.</td>
+              <td><strong>What if one tool changes?</strong></td>
+              <td>The list tag changes from <code>L1</code> to <code>L2</code>. The new tag alone doesn&rsquo;t tell the server which tool changed.</td>
+              <td>Only the edited tool needs a new tag. If tags also include a catalog prefix, the server can check the tool and catalog revisions separately.</td>
             </tr>
             <tr>
-              <td><strong>What does a 1:N gateway have to remember?</strong></td>
-              <td>Must pack <em>K</em> upstream tags (<code>O(K)</code> per call) or maintain a replicated lookup table to translate <code>knownTags</code>.</td>
-              <td><strong>Nothing.</strong> Stateless <code>O(1)</code> prefix wrapping (<code>G1:&lt;backend-tag&gt;</code>): peel <code>G1:</code>, forward inner tag, re-wrap <code>stale.tag</code>.</td>
+              <td><strong>How does a gateway handle tags?</strong></td>
+              <td>To recover each backend&rsquo;s tag, the gateway can encode them in the collection tag or keep a lookup table.</td>
+              <td>The gateway can add its own prefix, such as <code>G1:</code>, and remove it before forwarding the tag. The response needs no translation.</td>
             </tr>
             <tr>
-              <td><strong>What do you get at startup &amp; during pagination?</strong></td>
-              <td>1-RTT <code>knownTags</code> probes on <code>server/discover</code> &amp; <code>subscriptions/<wbr>listen</code>; client checks equal <code>tag</code> across cursor pages.</td>
-              <td>0-RTT optimistic calls with <code>primitiveTag</code> + <code>ttlMs</code> / <code>list_changed</code>; per-item call-time check + client restarts walk on duplicate-item tag conflict (snapshot cursors optional).</td>
+              <td><strong>What can clients check at startup and between pages?</strong></td>
+              <td>Send <code>knownTags</code> at discovery or reconnect. Check that all pages of a list have the same tag.</td>
+              <td>The server checks the tag of the requested tool when the client calls it. There&rsquo;s no list tag to compare across pages.</td>
             </tr>
             <tr>
               <td><strong>How are <code>resources/read</code> calls checked?</strong></td>
-              <td>Client sends <code>knownTags["resources/list"]</code> or <code>knownTags["resources/templates/list"]</code>; untagged direct URI reads are never rejected.</td>
-              <td>Client sends the matched <code>Resource.tag</code> or <code>ResourceTemplate.tag</code>; server evaluates against whichever descriptor its URI router selects. The stale hint names <code>resources/list</code>, <code>resources/templates/list</code>, or both; <code>resources/read</code> alone cannot distinguish them. A read cannot be rejected solely for omitting the tag.</td>
+              <td>Send the relevant list tag in <code>knownTags</code> for <code>resources/list</code> or <code>resources/templates/list</code>. A direct URI read needs no tag.</td>
+              <td>Send the tag of the resource or template used to prepare the read. A direct URI read needs no tag. Refresh both applicable lists if the server reports a change.</td>
             </tr>
           </tbody>
         </table>
@@ -1471,7 +1471,7 @@ details.wire-details[open] summary::before {
 
       <div class="sol-footnote">
         <p>
-          <strong>Specifications &amp; prototypes:</strong> Read <a href="XXXX-collection-definition-tags.md"><code>XXXX-collection-definition-tags.md</code></a> (Option A), <a href="XXXX-primitive-definition-tags.md"><code>XXXX-primitive-definition-tags.md</code></a> (Option B), and <a href="sep-comparison-delta.md"><code>sep-comparison-delta.md</code></a>. Working prototypes in <a href="https://github.com/evalstate/fast-agent/pull/1143" target="_blank" rel="noopener noreferrer"><code>fast-agent</code> (#1143)</a> and <a href="https://github.com/huggingface/hf-mcp-server/pull/307" target="_blank" rel="noopener noreferrer"><code>hf-mcp-server</code> (#307)</a> currently implement the Option A collection-tag baseline.
+          <strong>Specifications &amp; prototypes:</strong> Read <a href="XXXX-collection-definition-tags.md"><code>XXXX-collection-definition-tags.md</code></a> (Option A), <a href="XXXX-primitive-definition-tags.md"><code>XXXX-primitive-definition-tags.md</code></a> (Option B), and <a href="sep-comparison-delta.md"><code>sep-comparison-delta.md</code></a>. Earlier prototypes in <a href="https://github.com/evalstate/fast-agent/pull/1143" target="_blank" rel="noopener noreferrer"><code>fast-agent</code> (#1143)</a> and <a href="https://github.com/huggingface/hf-mcp-server/pull/307" target="_blank" rel="noopener noreferrer"><code>hf-mcp-server</code> (#307)</a> explored both collection and per-tool tags. They predate both proposed wire formats.
         </p>
       </div>
     </div>
@@ -1486,36 +1486,36 @@ details.wire-details[open] summary::before {
       drift: {
         unit: {
           clientCode: 'v1: combine(a, b) = a + b',
-          clientDescHtml: 'Read <code>v1</code> description (within <code>ttlMs</code> or startup cache). Expects <strong>10 + 4 = 14</strong>.',
+          clientDescHtml: 'The client reads the <code>v1</code> description and expects <strong>10 + 4 = 14</strong>.',
           clientAmber: false,
           wireCode: 'combine({ a: 10, b: 4 })',
-          wireVerdict: 'Valid schema. Says nothing about v1.',
-          wireDescHtml: '<code>inputSchema</code> checks two numbers <code>a</code> and <code>b</code>. No field identifies <code>v1</code>.',
+          wireVerdict: 'The arguments are valid.',
+          wireDescHtml: 'The schema checks that both inputs are numbers. It says nothing about what to do with them.',
           serverCode: 'v2: combine(a, b) = a − b',
-          serverVerdict: 'Silent behavior mismatch',
-          serverDescHtml: '<code>v2</code> changed <code>combine</code> to <strong>a &minus; b</strong> with the same schema. Client expects <strong>14</strong>, gets <strong>6</strong>.'
+          serverVerdict: 'Subtraction instead of addition',
+          serverDescHtml: 'The server now subtracts. The client gets <strong>6</strong> instead of <strong>14</strong>.'
         },
         metadata: {
           clientCode: 'v1: no _meta.ui confirmation',
-          clientDescHtml: 'Cached <code>v1</code> definition had no UI confirmation metadata. Client prepares and sends the call directly.',
+          clientDescHtml: 'The client sees no confirmation step in <code>v1</code> and sends the call directly.',
           clientAmber: false,
           wireCode: 'combine({ a: 10, b: 4 })',
-          wireVerdict: 'Valid schema. Identical on the wire.',
-          wireDescHtml: '<code>inputSchema</code> did not change in <code>v2</code>. The wire payload looks identical whether UI metadata was added or not.',
+          wireVerdict: 'The arguments are unchanged.',
+          wireDescHtml: 'The request looks the same whether or not the client saw the new UI.',
           serverCode: 'v2: added _meta.ui metadata',
-          serverVerdict: 'Prepared without v2 UI metadata',
-          serverDescHtml: '<code>v2</code> added <code>_meta.ui</code> without changing <code>inputSchema</code>. The call runs without the client ever seeing <code>v2</code>.'
+          serverVerdict: 'The client missed the new UI',
+          serverDescHtml: 'The server runs the tool. The client never showed the new confirmation step.'
         },
         approval: {
-          clientCode: 'Cache is now v2 · Pinned call still v1',
-          clientDescHtml: 'Built <code>combine(10, 4)</code> expecting <strong>14</strong> and paused for approval. While waiting, background refresh updated the cache to <code>v2</code>.',
+          clientCode: 'Call: v1 · Cache: v2',
+          clientDescHtml: 'The client asks the user to approve adding 10 and 4. While it waits, it fetches <code>v2</code>.',
           clientAmber: true,
           wireCode: 'combine({ a: 10, b: 4 })',
-          wireVerdict: 'Approved payload still reflects v1.',
-          wireDescHtml: 'User clicks <strong>Approve</strong>. The already-prepared call fires &mdash; refreshing the cache did not rebuild it.',
+          wireVerdict: 'The user approved the v1 call.',
+          wireDescHtml: 'The user clicks <strong>Approve</strong>. The client sends the original arguments.',
           serverCode: 'v2: combine(a, b) = a − b',
-          serverVerdict: 'Stale call fires despite fresh cache',
-          serverDescHtml: 'Even though the local cache holds <code>v2</code>, the approved payload still reflects <code>v1</code> and returns <strong>6</strong> instead of <strong>14</strong>.'
+          serverVerdict: 'The server uses v2',
+          serverDescHtml: 'The user approved addition. The server subtracts and returns <strong>6</strong>.'
         }
       },
       topo: {
@@ -1526,7 +1526,7 @@ details.wire-details[open] summary::before {
         podALine: 'Advertises v1: returns a + b',
         podBLine: 'Executes v2: returns a − b',
         podBOutcome: 'Same inputs, wrong result (6 vs 14)',
-        rollingWhyHard: 'A refresh can hit Pod A again. If the next call hits Pod B, the inputs still validate while running the new behavior.',
+        rollingWhyHard: 'A refresh can reach Pod A again. Pod B still accepts both numbers but subtracts them instead of adding them.',
         backendAHeader: 'Backend A (formatting)',
         backendAOwns: 'format_number (v1, unchanged)',
         backendBHeader: 'Backend B (arithmetic)',
@@ -1537,36 +1537,36 @@ details.wire-details[open] summary::before {
       drift: {
         unit: {
           clientCode: 'v1 enum: ["public", "private"]',
-          clientDescHtml: 'Read <code>v1</code> schema (within <code>ttlMs</code> or startup cache). Wants an org-SSO Space, so picks <code>"private"</code>.',
+          clientDescHtml: 'The user wants a Space with organization sign-on. Of the two options in <code>v1</code>, the model picks <code>"private"</code>.',
           clientAmber: false,
           wireCode: 'hf_repo_create({ visibility: "private" })',
-          wireVerdict: 'Valid enum. Says nothing about v1.',
-          wireDescHtml: '<code>"private"</code> is still valid in <code>v2</code>. Validation passes; no field identifies <code>v1</code>.',
+          wireVerdict: 'The value is still valid.',
+          wireDescHtml: 'The server can&rsquo;t tell whether the model saw all the available options.',
           serverCode: 'v2 enum: + "protected" (org-SSO)',
-          serverVerdict: 'Silent stale enum choice',
-          serverDescHtml: '<code>v2</code> added <strong>"protected"</strong> for org-SSO Spaces. Validation passes; server creates a locked <strong>private</strong> Space and cannot tell the model never saw <strong>"protected"</strong>.'
+          serverVerdict: 'The Space is private',
+          serverDescHtml: 'The new <code>"protected"</code> option supports organization sign-on. The client never saw it, so the server creates a private Space.'
         },
         metadata: {
           clientCode: 'v1: no _meta.ui metadata',
-          clientDescHtml: 'Cached <code>v1</code> definition for <code>hf_repo_create</code> had no <code>_meta.ui</code> metadata. Client sends the call directly.',
+          clientDescHtml: 'The saved definition of <code>hf_repo_create</code> has no <code>_meta.ui</code>. The client calls the tool directly.',
           clientAmber: false,
           wireCode: 'hf_repo_create({ visibility: "private" })',
-          wireVerdict: 'Valid schema. Identical on the wire.',
-          wireDescHtml: '<code>inputSchema</code> is unchanged in <code>v2</code>. The wire call looks identical whether UI metadata was added or not.',
+          wireVerdict: 'The arguments are unchanged.',
+          wireDescHtml: 'The request looks the same whether or not the client saw the new UI.',
           serverCode: 'v2: added _meta.ui resourceUri',
-          serverVerdict: 'Prepared without v2 UI metadata',
-          serverDescHtml: '<code>v2</code> attached <code>_meta.ui</code> without changing <code>inputSchema</code>. The Space is created before the client ever fetches <code>v2</code>.'
+          serverVerdict: 'The client missed the new UI',
+          serverDescHtml: 'The server creates the Space before the client sees the new UI.'
         },
         approval: {
-          clientCode: 'Cache is now v2 · Pinned call still v1',
-          clientDescHtml: 'Model prepared <code>visibility: "private"</code> under <code>v1</code> and paused for approval. Background refresh updated the cache to <code>v2</code> (with <code>"protected"</code>).',
+          clientCode: 'Call: v1 · Cache: v2',
+          clientDescHtml: 'The user is reviewing a request for a private Space when a refresh adds <code>"protected"</code> to the cache.',
           clientAmber: true,
           wireCode: 'hf_repo_create({ visibility: "private" })',
-          wireVerdict: 'Approved payload still reflects v1.',
-          wireDescHtml: 'User clicks <strong>Approve</strong>. The already-prepared <code>v1</code> call fires &mdash; refreshing the cache did not rebuild the arguments.',
+          wireVerdict: 'The user approved the v1 call.',
+          wireDescHtml: 'The user clicks <strong>Approve</strong>. The client sends the original arguments.',
           serverCode: 'v2 enum: + "protected" (org-SSO)',
-          serverVerdict: 'Stale call fires despite fresh cache',
-          serverDescHtml: 'Even though the local cache holds <code>v2</code>, the approved payload still reflects <code>v1</code> and creates a locked <strong>private</strong> Space.'
+          serverVerdict: 'The server uses v2',
+          serverDescHtml: 'The server creates a private Space. The user never had the chance to select <code>"protected"</code>.'
         }
       },
       topo: {
@@ -1576,8 +1576,8 @@ details.wire-details[open] summary::before {
         singleServerLine: 'Creates private Space (valid enum in v2)',
         podALine: 'Advertises v1: public | private',
         podBLine: 'Executes v2: + "protected" (org-SSO)',
-        podBOutcome: 'Executes v2 silently — wrong Space tier',
-        rollingWhyHard: 'A refresh can hit Pod A again. If the next call hits Pod B, "private" still validates even though Pod B supports "protected" org-SSO Spaces.',
+        podBOutcome: 'Creates a private Space',
+        rollingWhyHard: 'A refresh can reach Pod A again. Pod B still accepts <code>"private"</code>, even though it also offers <code>"protected"</code>.',
         backendAHeader: 'Backend A (discovery)',
         backendAOwns: 'hf_models_search (v1, unchanged)',
         backendBHeader: 'Backend B (repos & Spaces)',
@@ -1588,36 +1588,36 @@ details.wire-details[open] summary::before {
       drift: {
         unit: {
           clientCode: 'v1 enum: ["16", "17", "18"]',
-          clientDescHtml: 'Read <code>v1</code> schema (within <code>ttlMs</code> or startup cache). Wants the latest Postgres major, so picks <code>"18"</code>.',
+          clientDescHtml: 'The user wants the latest Postgres release. The newest version the client knows about is <code>18</code>.',
           clientAmber: false,
           wireCode: 'create_instance({ pg_version: "18" })',
-          wireVerdict: 'Valid enum. Says nothing about v1.',
-          wireDescHtml: '<code>"18"</code> is still valid in <code>v2</code>. Validation passes; no field identifies <code>v1</code>.',
+          wireVerdict: 'The value is still valid.',
+          wireDescHtml: 'The server can&rsquo;t tell whether the user chose 18 deliberately or never saw 19.',
           serverCode: 'v2 enum: + "19" (new default)',
-          serverVerdict: 'Silent stale major version',
-          serverDescHtml: '<code>v2</code> added Postgres <strong>"19"</strong>. Validation passes; server provisions an older Postgres <strong>18</strong> instance and cannot tell the model never saw <strong>"19"</strong>.'
+          serverVerdict: 'The server installs Postgres 18',
+          serverDescHtml: 'Postgres 19 is now the default, but the client explicitly requested <strong>18</strong>.'
         },
         metadata: {
           clientCode: 'v1: no _meta.ui metadata',
-          clientDescHtml: 'Cached <code>v1</code> definition for <code>create_instance</code> had no <code>_meta.ui</code> metadata. Client sends the call directly.',
+          clientDescHtml: 'The saved definition of <code>create_instance</code> has no <code>_meta.ui</code>. The client calls the tool directly.',
           clientAmber: false,
           wireCode: 'create_instance({ pg_version: "18" })',
-          wireVerdict: 'Valid schema. Identical on the wire.',
-          wireDescHtml: '<code>inputSchema</code> is unchanged in <code>v2</code>. The wire call looks identical whether UI metadata was added or not.',
+          wireVerdict: 'The arguments are unchanged.',
+          wireDescHtml: 'The request looks the same whether or not the client saw the new UI.',
           serverCode: 'v2: added _meta.ui resourceUri',
-          serverVerdict: 'Prepared without v2 UI metadata',
-          serverDescHtml: '<code>v2</code> attached <code>_meta.ui</code> without changing <code>inputSchema</code>. The instance is provisioned before the client sees <code>v2</code>.'
+          serverVerdict: 'The client missed the new UI',
+          serverDescHtml: 'The server provisions the database before the client sees the new UI.'
         },
         approval: {
-          clientCode: 'Cache is now v2 · Pinned call still v1',
-          clientDescHtml: 'Model prepared <code>pg_version: "18"</code> under <code>v1</code> and paused for approval. Background refresh updated the cache to <code>v2</code> (adding <code>"19"</code>).',
+          clientCode: 'Call: v1 · Cache: v2',
+          clientDescHtml: 'The user is reviewing a request for Postgres 18 when a refresh adds version 19 to the cache.',
           clientAmber: true,
           wireCode: 'create_instance({ pg_version: "18" })',
-          wireVerdict: 'Approved payload still reflects v1.',
-          wireDescHtml: 'User clicks <strong>Approve</strong>. The already-prepared <code>v1</code> call fires &mdash; refreshing the cache did not rebuild the arguments.',
+          wireVerdict: 'The user approved the v1 call.',
+          wireDescHtml: 'The user clicks <strong>Approve</strong>. The client sends the original arguments.',
           serverCode: 'v2 enum: + "19" (new default)',
-          serverVerdict: 'Stale call fires despite fresh cache',
-          serverDescHtml: 'Even though the local cache holds <code>v2</code>, the approved payload still reflects <code>v1</code> and provisions Postgres <strong>18</strong>.'
+          serverVerdict: 'The server uses v2',
+          serverDescHtml: 'The server installs Postgres <strong>18</strong>. The user never saw version 19 as an option.'
         }
       },
       topo: {
@@ -1627,8 +1627,8 @@ details.wire-details[open] summary::before {
         singleServerLine: 'Provisions PG 18 (valid enum in v2)',
         podALine: 'Advertises v1: PG 16 | 17 | 18',
         podBLine: 'Executes v2: + PG 19 (new default)',
-        podBOutcome: 'Executes v2 silently — stale PG major',
-        rollingWhyHard: 'A refresh can hit Pod A again. If the next call hits Pod B, "18" still validates even though Pod B supports Postgres 19.',
+        podBOutcome: 'Installs Postgres 18',
+        rollingWhyHard: 'A refresh can reach Pod A again. Pod B still accepts Postgres 18 even though it offers 19.',
         backendAHeader: 'Backend A (read-only)',
         backendAOwns: 'list_instances (v1, unchanged)',
         backendBHeader: 'Backend B (provisioning)',
@@ -1650,8 +1650,8 @@ details.wire-details[open] summary::before {
       changedSafeNote: 'Blocks 10 − 4 = 6 (expected 14)',
       unchangedTool: 'format_number',
       t1: 'F1', t2old: 'C1', t2new: 'C2',
-      scaleIntroEdit: 'Two coupled tools in <strong>Core arithmetic</strong> (<code>combine</code> and <code>combine_batch</code>) switch from <code>a&nbsp;+&nbsp;b</code> to <code>a&nbsp;&minus;&nbsp;b</code>. Catalog size stays at 52 tools; the other 50 tools are untouched.',
-      scaleIntroAdd: '<strong>Core arithmetic</strong> adds a new tool <code>clamp</code> (52 &rarr; 53 tools). None of the existing 52 tool definitions change.',
+      scaleIntroEdit: 'Two tools in <strong>Core arithmetic</strong> (<code>combine</code> and <code>combine_batch</code>) switch from <code>a&nbsp;+&nbsp;b</code> to <code>a&nbsp;&minus;&nbsp;b</code>. The other 50 tools stay the same.',
+      scaleIntroAdd: '<strong>Core arithmetic</strong> adds a new tool <code>clamp</code> (52 &rarr; 53 tools). No existing tool changes.',
       groups: [
         { name: 'Core arithmetic', count: 6, changed: ['combine', 'combine_batch'], sample: ['add', 'sub', 'mul', 'div'] },
         { name: 'Formatting', count: 9, changed: [], sample: ['format_number', 'round', 'pad'] },
@@ -1670,11 +1670,11 @@ details.wire-details[open] summary::before {
       changedArgsJson: '{ "visibility": "private" }',
       unchangedArgsJson: '{ "query": "llama" }',
       changedEdit: 'v1 (public|private) → v2 (+protected)',
-      changedSafeNote: 'Blocks private Space before seeing v2',
+      changedSafeNote: 'No Space is created',
       unchangedTool: 'hf_models_search',
       t1: 'M1', t2old: 'R1', t2new: 'R2',
-      scaleIntroEdit: 'In a 52-tool Hugging Face MCP catalog, two coupled tools in <strong>Repos &amp; Spaces</strong> (<code>hf_repo_create</code> and <code>hf_spaces_search</code>) add <code>"protected"</code> to their Space visibility enum. Catalog size stays at 52 tools; the other 50 tools are untouched.',
-      scaleIntroAdd: 'In a 52-tool Hugging Face MCP catalog, <strong>Repos &amp; Spaces</strong> adds <code>hf_buckets_list</code> (52 &rarr; 53 tools). None of the existing 52 tool definitions change.',
+      scaleIntroEdit: 'In a 52-tool Hugging Face MCP catalog, two tools in <strong>Repos &amp; Spaces</strong> (<code>hf_repo_create</code> and <code>hf_spaces_search</code>) add <code>"protected"</code> to their Space visibility enum. The other 50 tools stay the same.',
+      scaleIntroAdd: 'In a 52-tool Hugging Face MCP catalog, <strong>Repos &amp; Spaces</strong> adds <code>hf_buckets_list</code> (52 &rarr; 53 tools). No existing tool changes.',
       groups: [
         { name: 'Repos & Spaces', count: 9, changed: ['hf_repo_create', 'hf_spaces_search'], sample: ['hf_repo_info', 'hf_repo_write_files', 'hf_space_invoke'] },
         { name: 'Discovery & Search', count: 10, changed: [], sample: ['hf_models_search', 'hf_trending', 'hf_hub_lookup'] },
@@ -1693,11 +1693,11 @@ details.wire-details[open] summary::before {
       changedArgsJson: '{ "pg_version": "18" }',
       unchangedArgsJson: '{ "region": "us-east" }',
       changedEdit: 'v1 (PG 16–18) → v2 (+PG 19)',
-      changedSafeNote: 'Blocks PG 18 before seeing PG 19',
+      changedSafeNote: 'No instance is created',
       unchangedTool: 'list_instances',
       t1: 'I1', t2old: 'C1', t2new: 'C2',
-      scaleIntroEdit: 'In a 52-tool Database Toolbox catalog, two coupled tools in <strong>Provisioning</strong> (<code>create_instance</code> and <code>clone_instance</code>) add Postgres <code>"19"</code> to <code>pg_version</code>. Catalog size stays at 52 tools; the other 50 tools are untouched.',
-      scaleIntroAdd: 'In a 52-tool Database Toolbox catalog, <strong>Provisioning</strong> adds <code>create_read_replica</code> (52 &rarr; 53 tools). None of the existing 52 tool definitions change.',
+      scaleIntroEdit: 'In a 52-tool Database Toolbox catalog, two tools in <strong>Provisioning</strong> (<code>create_instance</code> and <code>clone_instance</code>) add Postgres <code>"19"</code> to <code>pg_version</code>. The other 50 tools stay the same.',
+      scaleIntroAdd: 'In a 52-tool Database Toolbox catalog, <strong>Provisioning</strong> adds <code>create_read_replica</code> (52 &rarr; 53 tools). No existing tool changes.',
       groups: [
         { name: 'Provisioning', count: 8, changed: ['create_instance', 'clone_instance'], sample: ['delete_instance', 'resize_instance', 'upgrade_major'] },
         { name: 'Inventory', count: 10, changed: [], sample: ['list_instances', 'describe_cluster', 'list_regions'] },
@@ -1788,11 +1788,11 @@ details.wire-details[open] summary::before {
           '<marker id="t1-red" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse"><path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#B91C1C"/></marker>' +
         '</defs>' +
         '<rect x="12" y="14" width="290" height="156" rx="7" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.25"/>' +
-        '<text x="28" y="40" font-family="Inter, sans-serif" font-size="14.5" font-weight="600" fill="#0F172A">Client (TTL or startup cache)</text>' +
+        '<text x="28" y="40" font-family="Inter, sans-serif" font-size="14.5" font-weight="600" fill="#0F172A">Client</text>' +
         '<line x1="28" y1="52" x2="286" y2="52" stroke="#E2E8F0" stroke-width="1"/>' +
         '<text x="28" y="78" font-family="Inter, sans-serif" font-size="13.5" fill="#334155">Holds ' + esc(t.v1Short) + '</text>' +
         '<text x="28" y="106" font-family="JetBrains Mono, monospace" font-size="12" font-weight="500" fill="#0F172A">' + esc(t.callMono) + '</text>' +
-        '<text x="28" y="148" font-family="Inter, sans-serif" font-size="12.5" fill="#64748B">Within ttlMs, or startup cache reused</text>' +
+        '<text x="28" y="148" font-family="Inter, sans-serif" font-size="12.5" fill="#64748B">Reuses a cached list</text>' +
 
         '<rect x="578" y="14" width="290" height="156" rx="7" fill="#FFFFFF" stroke="#FCA5A5" stroke-width="1.4"/>' +
         '<text x="594" y="40" font-family="Inter, sans-serif" font-size="14.5" font-weight="600" fill="#0F172A">Single server (updated in place)</text>' +
@@ -1805,7 +1805,7 @@ details.wire-details[open] summary::before {
         '<text x="440" y="42" text-anchor="middle" font-family="Inter, sans-serif" font-size="13" font-weight="600" fill="#1D4ED8">&#9312; List response: v1</text>' +
 
         '<rect x="342" y="74" width="196" height="26" rx="13" fill="#FFFBEB" stroke="#FCD34D" stroke-width="1"/>' +
-        '<text x="440" y="92" text-anchor="middle" font-family="Inter, sans-serif" font-size="12.5" font-weight="600" fill="#B45309">Deploy replaces v1 &rarr; v2</text>' +
+        '<text x="440" y="92" text-anchor="middle" font-family="Inter, sans-serif" font-size="12.5" font-weight="600" fill="#B45309">Server updates to v2</text>' +
 
         '<line x1="306" y1="132" x2="572" y2="132" stroke="#B91C1C" stroke-width="1.8" marker-end="url(#t1-red)"/>' +
         '<rect x="362" y="140" width="156" height="22" rx="4" fill="#FEF2F2" stroke="#FCA5A5" stroke-width="1"/>' +
@@ -1868,10 +1868,10 @@ details.wire-details[open] summary::before {
         '<line x1="28" y1="82" x2="244" y2="82" stroke="#E2E8F0" stroke-width="1"/>' +
         '<text x="28" y="108" font-family="Inter, sans-serif" font-size="13.5" fill="#334155">Holds merged v1 catalog</text>' +
         '<text x="24" y="136" font-family="JetBrains Mono, monospace" font-size="9.6" font-weight="500" fill="#0F172A">' + esc(t.callMono) + '</text>' +
-        '<text x="28" y="162" font-family="Inter, sans-serif" font-size="12.5" fill="#64748B">Sees one unified endpoint</text>' +
+        '<text x="28" y="162" font-family="Inter, sans-serif" font-size="12.5" fill="#64748B">Calls one endpoint</text>' +
 
         '<rect x="336" y="54" width="166" height="114" rx="7" fill="#F8FAFC" stroke="#94A3B8" stroke-width="1.3"/>' +
-        '<text x="352" y="80" font-family="Inter, sans-serif" font-size="14" font-weight="600" fill="#0F172A">1:N Proxy / gateway</text>' +
+        '<text x="352" y="80" font-family="Inter, sans-serif" font-size="14" font-weight="600" fill="#0F172A">Gateway</text>' +
         '<line x1="352" y1="90" x2="486" y2="90" stroke="#E2E8F0" stroke-width="1"/>' +
         '<text x="352" y="114" font-family="Inter, sans-serif" font-size="13" fill="#334155">Caches upstream lists</text>' +
         '<text x="352" y="140" font-family="Inter, sans-serif" font-size="13" font-weight="600" fill="#B45309">Still advertises v1</text>' +
@@ -1910,30 +1910,30 @@ details.wire-details[open] summary::before {
 
     if (mode === 'reject') {
       serverStroke = '#FCA5A5'; replyColor = '#B91C1C';
-      replyText = '&#9314; HTTP 409 · error -32030 · L1 is stale';
+      replyText = '&#9314; HTTP 409 · -32030 · staleMethods: ["tools/list"]';
       s1 = 'Updated: ' + ex.changedEdit;
-      s2 = 'Sees L1 ≠ L2 · cannot honor v1 safely';
+      s2 = 'Cannot honor the L1 definition';
       s3 = ex.changedSafeNote;
-      invText = 'Never returns new L2 — client must re-list';
-      cBanner = 'Did not run → refreshes L2, rebuilds call';
+      invText = 'The error names the list to refresh';
+      cBanner = 'Call rejected. Fetch L2 before retrying.';
       cBg = '#FEF2F2'; cStroke = '#FCA5A5'; cText = '#B91C1C';
     } else if (mode === 'accept') {
       serverStroke = '#86EFAC'; replyColor = '#15803D';
-      replyText = '&#9314; 200 OK + staleTags: { "tools/list": "L1" }';
+      replyText = '&#9314; 200 OK + staleMethods: ["tools/list"]';
       s1 = 'Updated: ' + ex.changedEdit;
-      s2 = 'Sees L1 ≠ L2 · still compatible / shimmed';
-      s3 = 'Runs tool once; marks L1 stale';
-      invText = 'Never returns new L2 — client refreshes later';
-      cBanner = 'Succeeded once (no replay) → refreshes L2';
+      s2 = 'Can still honor the L1 definition';
+      s3 = 'Runs tool once; names tools/list';
+      invText = 'The result names the list to refresh';
+      cBanner = 'Use the result. Refresh the list.';
       cBg = '#F0FDF4'; cStroke = '#86EFAC'; cText = '#15803D';
     } else {
       serverStroke = '#CBD5E1'; replyColor = '#475569'; replyDash = ' stroke-dasharray="5,4"';
-      replyText = '&#9314; 200 OK · normal result (no staleTags)';
-      s1 = 'Older server (pre-tag) or opt-out mode';
+      replyText = '&#9314; 200 OK · normal result (no staleMethods)';
+      s1 = 'Server does not enforce tags';
       s2 = 'Ignores unknown _meta["knownTags"]';
-      s3 = 'Runs as today; no drift check';
-      invText = 'Graceful rollout — older servers keep working';
-      cBanner = 'Works with legacy servers seamlessly';
+      s3 = 'Runs without checking the tag';
+      invText = 'No change to the response format';
+      cBanner = 'No indication of a change';
       cBg = '#F8FAFC'; cStroke = '#CBD5E1'; cText = '#475569';
     }
 
@@ -1949,12 +1949,12 @@ details.wire-details[open] summary::before {
         '<line x1="28" y1="52" x2="272" y2="52" stroke="#E2E8F0" stroke-width="1"/>' +
         '<text x="28" y="76" font-family="Inter, sans-serif" font-size="13" fill="#334155">Prepared call from L1:</text>' +
         '<text x="24" y="98" font-family="JetBrains Mono, monospace" font-size="10.2" font-weight="500" fill="#0F172A">' + esc(ex.changedCall) + '</text>' +
-        '<text x="28" y="124" font-family="Inter, sans-serif" font-size="12.5" fill="#475569">Keeps L1 pinned across approval/refresh</text>' +
+        '<text x="28" y="124" font-family="Inter, sans-serif" font-size="12.5" fill="#475569">Keeps L1 while waiting for approval</text>' +
         '<rect x="24" y="148" width="252" height="36" rx="5" fill="' + cBg + '" stroke="' + cStroke + '" stroke-width="1"/>' +
         '<text x="150" y="170" text-anchor="middle" font-family="Inter, sans-serif" font-size="12.5" font-weight="600" fill="' + cText + '">' + esc(cBanner) + '</text>' +
 
         '<rect x="618" y="14" width="290" height="186" rx="7" fill="#FFFFFF" stroke="' + serverStroke + '" stroke-width="1.4"/>' +
-        '<text x="634" y="40" font-family="Inter, sans-serif" font-size="14.5" font-weight="600" fill="#0F172A">Server <tspan font-weight="400" fill="#64748B">(now list L2)</tspan></text>' +
+        '<text x="634" y="40" font-family="Inter, sans-serif" font-size="14.5" font-weight="600" fill="#0F172A">Server <tspan font-weight="400" fill="#64748B">(list L2)</tspan></text>' +
         '<line x1="634" y1="52" x2="892" y2="52" stroke="#E2E8F0" stroke-width="1"/>' +
         '<text x="634" y="76" font-family="Inter, sans-serif" font-size="12" fill="#334155">' + esc(s1) + '</text>' +
         '<text x="634" y="102" font-family="Inter, sans-serif" font-size="13" font-weight="600" fill="' + (mode === 'reject' ? '#B91C1C' : mode === 'accept' ? '#15803D' : '#334155') + '">' + esc(s2) + '</text>' +
@@ -1979,7 +1979,7 @@ details.wire-details[open] summary::before {
     var fullTag = 'G1:L1:' + ex.t1;
     var innerTag = 'L1:' + ex.t1;
     return (
-      '<svg viewBox="0 0 920 226" role="img" aria-label="Opaque tag anatomy: client sends G1:L1:tag, 1:N gateway peels G1:, stateless backend splits L1: and tool tag">' +
+      '<svg viewBox="0 0 920 226" role="img" aria-label="The gateway removes G1: and the backend checks the catalog and tool revisions">' +
         '<defs>' +
           '<marker id="an-ink" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse"><path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#0F172A"/></marker>' +
           '<marker id="an-warn" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse"><path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#B45309"/></marker>' +
@@ -1987,34 +1987,34 @@ details.wire-details[open] summary::before {
 
         /* Hop 1: Client */
         '<rect x="12" y="14" width="240" height="156" rx="7" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.25"/>' +
-        '<text x="28" y="38" font-family="Inter, sans-serif" font-size="14" font-weight="600" fill="#0F172A">1. Client (never parses)</text>' +
+        '<text x="28" y="38" font-family="Inter, sans-serif" font-size="14" font-weight="600" fill="#0F172A">1. Client</text>' +
         '<line x1="28" y1="48" x2="236" y2="48" stroke="#E2E8F0" stroke-width="1"/>' +
         '<rect x="28" y="62" width="208" height="34" rx="6" fill="#EFF6FF" stroke="#93C5FD" stroke-width="1.2"/>' +
         '<text x="132" y="84" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="13.5" font-weight="600" fill="#1D4ED8">"' + esc(fullTag) + '"</text>' +
-        '<text x="28" y="118" font-family="Inter, sans-serif" font-size="12.5" fill="#334155">Treats tag as one opaque string.</text>' +
-        '<text x="28" y="138" font-family="Inter, sans-serif" font-size="12.5" font-weight="600" fill="#0F172A">List check: cached tag === stale.tag</text>' +
+        '<text x="28" y="118" font-family="Inter, sans-serif" font-size="12.5" fill="#334155">Sends the tag unchanged.</text>' +
+        '<text x="28" y="138" font-family="Inter, sans-serif" font-size="12.5" font-weight="600" fill="#0F172A">Compares tags as whole strings.</text>' +
 
         /* Hop 2: 1:N Gateway */
         '<rect x="334" y="14" width="252" height="156" rx="7" fill="#F8FAFC" stroke="#94A3B8" stroke-width="1.35"/>' +
-        '<text x="350" y="38" font-family="Inter, sans-serif" font-size="14" font-weight="600" fill="#0F172A">2. 1:N Gateway (stateless O(1))</text>' +
+        '<text x="350" y="38" font-family="Inter, sans-serif" font-size="14" font-weight="600" fill="#0F172A">2. Gateway</text>' +
         '<line x1="350" y1="48" x2="570" y2="48" stroke="#E2E8F0" stroke-width="1"/>' +
         '<rect x="350" y="62" width="52" height="34" rx="5" fill="#FEF3C7" stroke="#F59E0B" stroke-width="1.2"/>' +
         '<text x="376" y="84" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="13" font-weight="600" fill="#B45309">G1:</text>' +
         '<rect x="408" y="62" width="162" height="34" rx="5" fill="#EFF6FF" stroke="#93C5FD" stroke-width="1.2"/>' +
         '<text x="489" y="84" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="13" font-weight="600" fill="#1D4ED8">' + esc(innerTag) + '</text>' +
-        '<text x="350" y="118" font-family="Inter, sans-serif" font-size="12.5" fill="#334155">Peels G1:, forwards inner tag.</text>' +
-        '<text x="350" y="138" font-family="Inter, sans-serif" font-size="12.5" font-weight="600" fill="#B45309">Re-wraps stale.tag &rarr; "' + esc(fullTag) + '"</text>' +
+        '<text x="350" y="118" font-family="Inter, sans-serif" font-size="12.5" fill="#334155">Removes its prefix (G1:).</text>' +
+        '<text x="350" y="138" font-family="Inter, sans-serif" font-size="12.5" font-weight="600" fill="#B45309">Forwards the rest of the tag.</text>' +
 
         /* Hop 3: Stateless Backend */
         '<rect x="668" y="14" width="240" height="156" rx="7" fill="#FFFFFF" stroke="#86EFAC" stroke-width="1.4"/>' +
-        '<text x="684" y="38" font-family="Inter, sans-serif" font-size="14" font-weight="600" fill="#0F172A">3. Backend replica (no history)</text>' +
+        '<text x="684" y="38" font-family="Inter, sans-serif" font-size="14" font-weight="600" fill="#0F172A">3. Backend</text>' +
         '<line x1="684" y1="48" x2="892" y2="48" stroke="#E2E8F0" stroke-width="1"/>' +
         '<rect x="684" y="62" width="66" height="34" rx="5" fill="#FFFBEB" stroke="#FCD34D" stroke-width="1.2"/>' +
         '<text x="717" y="84" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="13" font-weight="600" fill="#B45309">L1:</text>' +
         '<rect x="756" y="62" width="136" height="34" rx="5" fill="#DCFCE7" stroke="#86EFAC" stroke-width="1.2"/>' +
         '<text x="824" y="84" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="13" font-weight="600" fill="#15803D">' + esc(ex.t1) + ' (tool)</text>' +
         '<text x="684" y="118" font-family="Inter, sans-serif" font-size="12.5" fill="#334155">Splits prefix L1 (list) &amp; ' + esc(ex.t1) + ' (tool).</text>' +
-        '<text x="684" y="138" font-family="Inter, sans-serif" font-size="12.5" font-weight="600" fill="#15803D">If ' + esc(ex.t1) + ' matches &rarr; runs once + stale</text>' +
+        '<text x="684" y="138" font-family="Inter, sans-serif" font-size="12.5" font-weight="600" fill="#15803D">Only the list changed. Run the tool.</text>' +
 
         /* Forward arrows (Request) */
         '<line x1="254" y1="74" x2="330" y2="74" stroke="#0F172A" stroke-width="1.8" marker-end="url(#an-ink)"/>' +
@@ -2022,15 +2022,15 @@ details.wire-details[open] summary::before {
         '<line x1="588" y1="74" x2="664" y2="74" stroke="#0F172A" stroke-width="1.8" marker-end="url(#an-ink)"/>' +
         '<text x="626" y="66" text-anchor="middle" font-family="Inter, sans-serif" font-size="11.5" font-weight="600" fill="#0F172A">inner tag</text>' +
 
-        /* Return arrows (stale.tag re-wrap) */
+        /* Return arrows (unchanged response) */
         '<line x1="666" y1="138" x2="590" y2="138" stroke="#B45309" stroke-width="1.7" stroke-dasharray="5,3" marker-end="url(#an-warn)"/>' +
-        '<text x="626" y="156" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="9.5" font-weight="600" fill="#B45309">' + esc(innerTag) + '</text>' +
+        '<text x="626" y="156" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="9.5" font-weight="600" fill="#B45309">stale: true</text>' +
         '<line x1="332" y1="138" x2="256" y2="138" stroke="#B45309" stroke-width="1.7" stroke-dasharray="5,3" marker-end="url(#an-warn)"/>' +
-        '<text x="292" y="156" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="9.5" font-weight="600" fill="#B45309">' + esc(fullTag) + '</text>' +
+        '<text x="292" y="156" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="9.5" font-weight="600" fill="#B45309">stale: true</text>' +
 
         /* Contrast strip vs Option A */
         '<rect x="12" y="184" width="896" height="32" rx="5" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="1"/>' +
-        '<text x="28" y="205" font-family="Inter, sans-serif" font-size="12.5" fill="#475569"><tspan font-weight="600" fill="#0F172A">Contrast with Option A:</tspan> A 1:N gateway using collection tags must pack K upstream tags per call (O(K)) or keep a replicated lookup table.</text>' +
+        '<text x="28" y="205" font-family="Inter, sans-serif" font-size="12.5" fill="#475569"><tspan font-weight="600" fill="#0F172A">With collection tags:</tspan> The gateway can store the backend tags or encode them in the collection tag.</text>' +
       '</svg>'
     );
   }
@@ -2044,27 +2044,27 @@ details.wire-details[open] summary::before {
 
     if (gran === 'list') {
       statEl.textContent = add
-        ? 'List tag L1 → L2 · All 52 existing tools unverified without server history'
-        : 'List tag L1 → L2 · 2 edited · 50 untouched tools unverified without server history';
+        ? 'L1 → L2. The list tag alone can’t tell the server whether any of the 52 existing tools changed.'
+        : 'L1 → L2. Two tools changed, but the list tag alone doesn’t say which two.';
       legendEl.innerHTML =
         '<span class="legend-item"><span class="swatch sw-bad"></span>' + (add ? 'New (+1)' : 'Edited (2)') + '</span>' +
-        '<span class="legend-item"><span class="swatch sw-warn"></span>Unverified / stale (L1)</span>';
+        '<span class="legend-item"><span class="swatch sw-warn"></span>List tag changed</span>';
     } else if (gran === 'pure') {
       statEl.textContent = add
-        ? '52 tools keep their tags · +1 new tool (' + ex.addedTool + ') discovered via ttlMs / list_changed'
-        : '50 tools keep their tags · 2 tools bump (' + ex.t2old + ' → ' + ex.t2new + ') · 50 run with zero re-list';
+        ? 'All 52 tags stay the same. Clients discover ' + ex.addedTool + ' when they next refresh the list.'
+        : 'Only the two edited tools get new tags (' + ex.t2old + ' → ' + ex.t2new + '). The other 50 keep theirs.';
       legendEl.innerHTML =
         '<span class="legend-item"><span class="swatch sw-bad"></span>' + (add ? 'New (+1)' : 'Edited (2)') + '</span>' +
-        '<span class="legend-item"><span class="swatch sw-ok"></span>Unchanged (runs silently)</span>';
+        '<span class="legend-item"><span class="swatch sw-ok"></span>Tag unchanged</span>';
     } else {
       statEl.textContent = add
-        ? 'Compound L1:T → L2:T · All 52 run statelessly + return lazy stale hint (re-lists once for +1 tool)'
-        : 'Compound L1:T · 50 tools keep L1:T (zero re-list) · 2 edited tools bump (' + ex.t2old + ' → ' + ex.t2new + ')';
+        ? 'The prefix changes from L1 to L2. All 52 existing tools can still run and flag the list for refresh.'
+        : 'The prefix stays at L1. Only the two edited tools get new revisions (' + ex.t2old + ' → ' + ex.t2new + ').';
       legendEl.innerHTML =
         '<span class="legend-item"><span class="swatch sw-bad"></span>' + (add ? 'New (+1)' : 'Edited (2)') + '</span>' +
         (add
-          ? '<span class="legend-item"><span class="swatch" style="background:#F0FDF4;border-color:#F59E0B"></span>Runs statelessly + lazy stale</span>'
-          : '<span class="legend-item"><span class="swatch sw-ok"></span>Unchanged (runs silently)</span>');
+          ? '<span class="legend-item"><span class="swatch" style="background:#F0FDF4;border-color:#F59E0B"></span>Runs and flags the change</span>'
+          : '<span class="legend-item"><span class="swatch sw-ok"></span>Tag unchanged</span>');
     }
 
     gridEl.innerHTML = ex.groups.map(function (g, gIdx) {
@@ -2119,27 +2119,27 @@ details.wire-details[open] summary::before {
     var rows = [
       {
         call: '<code>' + esc(ex.unchangedTool) + '</code><br><span class="outcome-meta">primitiveTag: ' + esc(ex.t1) + '</span>',
-        state: '<strong>Server (pure):</strong> <code>' + esc(ex.t1) + '</code> &mdash; unchanged, or <code>' + esc(ex.changedTool) + '</code> bumped (<code>' + esc(ex.t2old) + '&nbsp;&rarr;&nbsp;' + esc(ex.t2new) + '</code>) independently',
+        state: '<code>' + esc(ex.changedTool) + '</code> changed. The requested tool still has tag <code>' + esc(ex.t1) + '</code>.',
         exec: '<span class="verdict-inline"><span class="dot dot-ok"></span>Run tool</span><br>Exact match',
-        hint: '<strong>None</strong> &mdash; untouched callers neither fail nor re-list.'
+        hint: 'Use the result. No refresh needed.'
       },
       {
         call: '<code>' + esc(ex.unchangedTool) + '</code><br><span class="outcome-meta">primitiveTag: L1:' + esc(ex.t1) + '</span>',
-        state: '<strong>Server (compound):</strong> <code>L2:' + esc(ex.t1) + '</code> &mdash; <code>+' + esc(ex.addedTool) + '</code> added; suffix <code>' + esc(ex.t1) + '</code> unchanged',
-        exec: '<span class="verdict-inline"><span class="dot dot-ok"></span>Run tool</span><br>Split prefix/suffix: <code>' + esc(ex.t1) + ' = ' + esc(ex.t1) + '</code>',
-        hint: '<code>result._meta</code> returns <code>stale: { methods: ["tools/list"], tag: "L1:' + esc(ex.t1) + '" }</code> for lazy refresh.'
+        state: 'Adding <code>' + esc(ex.addedTool) + '</code> changed the tag to <code>L2:' + esc(ex.t1) + '</code>.',
+        exec: '<span class="verdict-inline"><span class="dot dot-ok"></span>Run tool</span><br>Only the list changed',
+        hint: '<code>result._meta["io.modelcontextprotocol/stale"]: true</code>. Refresh <code>tools/list</code> without repeating the call.'
       },
       {
         call: '<code>' + esc(ex.changedTool) + '</code><br><span class="outcome-meta">primitiveTag: ' + esc(ex.t2old) + '</span>',
-        state: '<strong>Server:</strong> <code>' + esc(ex.t2new) + '</code> &mdash; <code>' + esc(ex.changedTool) + '</code> (and coupled <code>' + esc(ex.coupledPartner) + '</code>) edited incompatibly (or <code>D1:</code> instructions changed)',
+        state: 'The server can&rsquo;t honor the old definition after an edit to <code>' + esc(ex.changedTool) + '</code> and <code>' + esc(ex.coupledPartner) + '</code>.',
         exec: '<span class="verdict-inline"><span class="dot dot-warn"></span>Reject before running</span><br>HTTP 409 · error -32030',
-        hint: '<code>error.data</code> returns <code>stale: { methods: ["tools/list"], tag: "' + esc(ex.t2old) + '" }</code> (plus <code>"server/discover"</code> on <code>D1:</code> drift).'
+        hint: 'Refresh <code>tools/list</code> before preparing a new call.'
       },
       {
         call: '<code>' + esc(ex.changedTool) + '</code><br><span class="outcome-meta">primitiveTag: G1:' + esc(ex.t2old) + '</span>',
-        state: '<strong>1:N Gateway:</strong> peels <code>G1:</code>, forwards <code>' + esc(ex.t2old) + '</code> to backend in <code>O(1)</code> (zero mapping state)',
-        exec: '<span class="verdict-inline"><span class="dot dot-accent"></span>Backend decides</span><br>Verifies <code>' + esc(ex.t2old) + '</code> natively',
-        hint: 'Gateway re-wraps <code>stale.tag</code> to <code>"G1:' + esc(ex.t2old) + '"</code> so client <code>===</code> dedup matches.'
+        state: 'The gateway checks and removes <code>G1:</code> before forwarding the call.',
+        exec: '<span class="verdict-inline"><span class="dot dot-accent"></span>Backend decides</span><br>Checks <code>' + esc(ex.t2old) + '</code>',
+        hint: 'The response passes through unchanged. Compare the full tag with the cached one.'
       }
     ];
     document.getElementById('mechanics-tbody').innerHTML = rows.map(function (r) {
@@ -2153,7 +2153,7 @@ details.wire-details[open] summary::before {
     var tOld = esc(ex.t2old);
     var tNew = esc(ex.t2new);
     document.getElementById('race-copy').innerHTML =
-      'Suppose <code>' + tool + '</code> gets a <strong>compatible</strong> edit (<code>' + tOld + ' &rarr; ' + tNew + '</code>, accept-stale mode) while two calls are in flight. Both replies echo <code>' + tOld + '</code>. <strong>Refresh <code>tools/list</code> only if the cached tool still has that tag.</strong> For any additional method in the hint (such as <code>server/discover</code>), refresh it only if no refresh of that method has completed since the call was prepared.';
+      'Both calls to <code>' + tool + '</code> used <code>' + tOld + '</code>. The first stale result triggers a refresh to <code>' + tNew + '</code>. The second arrives late. Keep both results and the new definition. There&rsquo;s no need to fetch the list again.';
 
     document.getElementById('race-svg-wrap').innerHTML =
       '<svg viewBox="0 0 920 264" role="img" aria-label="Concurrent calls with stale tag trigger one tools/list refresh">' +
@@ -2182,11 +2182,11 @@ details.wire-details[open] summary::before {
         '<line x1="256" y1="96" x2="642" y2="96" stroke="#475569" stroke-width="1.4" stroke-dasharray="4,3" marker-end="url(#r-mute)"/>' +
         '<text x="452" y="88" text-anchor="middle" font-family="Inter, sans-serif" font-size="12.5" font-weight="500" fill="#475569">1b · Call 2: ' + tool + ' (primitiveTag: "' + tOld + '") — in flight</text>' +
 
-        /* Step 2: Call 1 returns with stale.tag */
+        /* Step 2: Call 1 returns with the boolean stale signal */
         '<line x1="644" y1="132" x2="262" y2="132" stroke="#B45309" stroke-width="1.7" marker-end="url(#r-warn)"/>' +
-        '<text x="452" y="124" text-anchor="middle" font-family="Inter, sans-serif" font-size="12.5" font-weight="600" fill="#B45309">2 · Call 1 result + stale.tag: "' + tOld + '"</text>' +
+        '<text x="452" y="124" text-anchor="middle" font-family="Inter, sans-serif" font-size="12.5" font-weight="600" fill="#B45309">2 · Call 1 result + stale: true</text>' +
         '<rect x="14" y="118" width="234" height="28" rx="4" fill="#FFFBEB" stroke="#FCD34D" stroke-width="1"/>' +
-        '<text x="24" y="136" font-family="Inter, sans-serif" font-size="12" font-weight="600" fill="#92400E">Holds ' + tOld + ' = ' + tOld + ' &rarr; refresh tools/list</text>' +
+        '<text x="24" y="136" font-family="Inter, sans-serif" font-size="12" font-weight="600" fill="#92400E">Pin ' + tOld + ' = cache ' + tOld + ' &rarr; refresh tools/list</text>' +
 
         /* Step 3: Bidirectional tools/list refresh (Request + Response) */
         '<line x1="256" y1="166" x2="642" y2="166" stroke="#1D4ED8" stroke-width="1.5" marker-end="url(#r-blue)"/>' +
@@ -2197,16 +2197,16 @@ details.wire-details[open] summary::before {
 
         /* Step 4: Call 2 arrives late -> deduped */
         '<line x1="644" y1="224" x2="262" y2="224" stroke="#64748B" stroke-width="1.4" stroke-dasharray="4,3" marker-end="url(#r-mute)"/>' +
-        '<text x="452" y="216" text-anchor="middle" font-family="Inter, sans-serif" font-size="12.5" font-weight="500" fill="#475569">4 · Call 2 result + stale.tag: "' + tOld + '" (arrives late)</text>' +
+        '<text x="452" y="216" text-anchor="middle" font-family="Inter, sans-serif" font-size="12.5" font-weight="500" fill="#475569">4 · Call 2 result + stale: true (arrives late)</text>' +
         '<rect x="14" y="210" width="234" height="28" rx="4" fill="#F0FDF4" stroke="#86EFAC" stroke-width="1"/>' +
-        '<text x="24" y="228" font-family="Inter, sans-serif" font-size="12" font-weight="600" fill="#15803D">' + tOld + ' &ne; cached ' + tNew + ' &rarr; skip re-list</text>' +
+        '<text x="24" y="228" font-family="Inter, sans-serif" font-size="12" font-weight="600" fill="#15803D">Pin ' + tOld + ' &ne; cached ' + tNew + ' &rarr; skip refresh</text>' +
 
         /* Server-side invariant box (properly placed under Server column!) */
         '<rect x="668" y="114" width="238" height="96" rx="6" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="1"/>' +
-        '<text x="680" y="136" font-family="Inter, sans-serif" font-size="12.5" font-weight="600" fill="#0F172A">Server invariant</text>' +
-        '<text x="680" y="156" font-family="Inter, sans-serif" font-size="12" fill="#475569">Echoes only the outdated</text>' +
-        '<text x="680" y="174" font-family="Inter, sans-serif" font-size="12" fill="#475569">tag ("' + tOld + '"), never "' + tNew + '".</text>' +
-        '<text x="680" y="196" font-family="Inter, sans-serif" font-size="11.5" font-weight="600" fill="#1D4ED8">Client must call tools/list.</text>' +
+        '<text x="680" y="136" font-family="Inter, sans-serif" font-size="12.5" font-weight="600" fill="#0F172A">Server response</text>' +
+        '<text x="680" y="156" font-family="Inter, sans-serif" font-size="12" fill="#475569">Returns stale: true,</text>' +
+        '<text x="680" y="174" font-family="Inter, sans-serif" font-size="12" fill="#475569">no tag or method names.</text>' +
+        '<text x="680" y="196" font-family="Inter, sans-serif" font-size="11.5" font-weight="600" fill="#1D4ED8">Get new tags from tools/list.</text>' +
       '</svg>';
   }
 
@@ -2244,22 +2244,20 @@ details.wire-details[open] summary::before {
         '    <span class="hl-bad">"code": -32030</span>,\n' +
         '    "message": "Definition tag mismatch",\n' +
         '    "data": {\n' +
-        '      <span class="hl-bad">"staleTags"</span>: {\n' +
-        '        <span class="hl-bad">"tools/list": "L1"</span>\n' +
-        '      }\n' +
+        '      <span class="hl-bad">"staleMethods": ["tools/list"]</span>\n' +
         '    }\n' +
         '  }\n' +
         '}';
     } else if (mode === 'accept') {
-      respTitle = 'Server: 200 OK + staleTags';
+      respTitle = 'Server: 200 OK + staleMethods';
       respJson =
         '{\n' +
         '  "result": {\n' +
         '    "content": [{ "type": "text", "text": "Done." }],\n' +
         '    "_meta": {\n' +
-        '      <span class="hl">"io.modelcontextprotocol/staleTags"</span>: {\n' +
-        '        <span class="hl">"tools/list": "L1"</span>\n' +
-        '      }\n' +
+        '      <span class="hl">"io.modelcontextprotocol/staleMethods"</span>: [\n' +
+        '        <span class="hl">"tools/list"</span>\n' +
+        '      ]\n' +
         '    }\n' +
         '  }\n' +
         '}';
@@ -2269,7 +2267,6 @@ details.wire-details[open] summary::before {
         '{\n' +
         '  "result": {\n' +
         '    "content": [{ "type": "text", "text": "Done." }]\n' +
-        '    /* unknown _meta ignored */\n' +
         '  }\n' +
         '}';
     }
@@ -2308,16 +2305,13 @@ details.wire-details[open] summary::before {
         '    }\n' +
         '  }\n' +
         '}';
-      respTitle = 'Server: splits L1:' + esc(ex.t1) + ' → runs + stale';
+      respTitle = 'Server: checks L1:' + esc(ex.t1) + ' → runs and flags change';
       respJson =
         '{\n' +
         '  "result": {\n' +
         '    "content": [{ "type": "text", "text": "Done." }],\n' +
         '    "_meta": {\n' +
-        '      <span class="hl">"io.modelcontextprotocol/stale"</span>: {\n' +
-        '        "methods": ["tools/list"],\n' +
-        '        <span class="hl">"tag": "L1:' + esc(ex.t1) + '"</span>\n' +
-        '      }\n' +
+        '      <span class="hl">"io.modelcontextprotocol/stale": true</span>\n' +
         '    }\n' +
         '  }\n' +
         '}';
@@ -2351,17 +2345,11 @@ details.wire-details[open] summary::before {
         '{\n' +
         '  "error": {\n' +
         '    <span class="hl-bad">"code": -32030</span>,\n' +
-        '    "message": "Definition tag mismatch",\n' +
-        '    "data": {\n' +
-        '      <span class="hl-bad">"stale"</span>: {\n' +
-        '        "methods": ["tools/list"],\n' +
-        '        <span class="hl-bad">"tag": "' + esc(ex.t2old) + '"</span>\n' +
-        '      }\n' +
-        '    }\n' +
+        '    "message": "Definition tag mismatch"\n' +
         '  }\n' +
         '}';
     } else if (wireCase === 'gateway') {
-      serverTitle = 'Client → 1:N Gateway (G1:' + esc(ex.t2old) + ')';
+      serverTitle = 'Client → Gateway (G1:' + esc(ex.t2old) + ')';
       serverJson =
         'POST /mcp\n' +
         'Mcp-Primitive-Tag: <span class="hl">G1:' + esc(ex.t2old) + '</span>\n\n' +
@@ -2369,31 +2357,34 @@ details.wire-details[open] summary::before {
         '  "method": "tools/call",\n' +
         '  "params": {\n' +
         '    "name": "' + esc(ex.changedTool) + '",\n' +
+        '    "arguments": ' + esc(ex.changedArgsJson) + ',\n' +
         '    "_meta": {\n' +
         '      "io.modelcontextprotocol/primitiveTag":\n' +
         '        <span class="hl">"G1:' + esc(ex.t2old) + '"</span>\n' +
         '    }\n' +
         '  }\n' +
         '}';
-      callTitle = 'Gateway peels G1: → Backend B';
+      callTitle = 'Gateway → Backend B (without G1:)';
       callJson =
         'POST /backend-b/mcp\n' +
         'Mcp-Primitive-Tag: <span class="hl-ok">' + esc(ex.t2old) + '</span>\n\n' +
-        '/* Backend B rejects with\n' +
-        '   stale.tag: "' + esc(ex.t2old) + '" */\n' +
-        '/* Gateway re-wraps "G1:" on return */';
-      respTitle = 'Gateway → Client (HTTP 409)';
+        '{\n' +
+        '  "method": "tools/call",\n' +
+        '  "params": {\n' +
+        '    "name": "' + esc(ex.changedTool) + '",\n' +
+        '    "arguments": ' + esc(ex.changedArgsJson) + ',\n' +
+        '    "_meta": {\n' +
+        '      "io.modelcontextprotocol/primitiveTag":\n' +
+        '        <span class="hl-ok">"' + esc(ex.t2old) + '"</span>\n' +
+        '    }\n' +
+        '  }\n' +
+        '}';
+      respTitle = 'Backend → Client (409, unchanged)';
       respJson =
         '{\n' +
         '  "error": {\n' +
         '    <span class="hl-bad">"code": -32030</span>,\n' +
-        '    "message": "Definition tag mismatch",\n' +
-        '    "data": {\n' +
-        '      "stale": {\n' +
-        '        "methods": ["tools/list"],\n' +
-        '        <span class="hl-bad">"tag": "G1:' + esc(ex.t2old) + '"</span>\n' +
-        '      }\n' +
-        '    }\n' +
+        '    "message": "Definition tag mismatch"\n' +
         '  }\n' +
         '}';
     } else {
@@ -2421,12 +2412,11 @@ details.wire-details[open] summary::before {
         '    }\n' +
         '  }\n' +
         '}';
-      respTitle = 'Server: exact match → runs silently';
+      respTitle = 'Server: tag matches, call runs';
       respJson =
         '{\n' +
         '  "result": {\n' +
         '    "content": [{ "type": "text", "text": "Done." }]\n' +
-        '    /* no stale hint */\n' +
         '  }\n' +
         '}';
     }
@@ -2443,22 +2433,22 @@ details.wire-details[open] summary::before {
     var tOld = esc(ex.t2old);
     document.getElementById('wire-diff-grid').innerHTML =
       '<div class="wire-diff-col">' +
-        '<h3>Option A: Collection tags <span class="decision-card-tag">Envelope</span></h3>' +
+        '<h3>Option A: Collection tags <span class="decision-card-tag">List</span></h3>' +
         '<p class="wire-diff-label">1. Discovery (tools/list)</p>' +
         '<pre>{\n  <span class="hl">"tag": "L1"</span>,\n  "ttlMs": 300000,\n  "tools": [{ "name": "' + tool + '" }]\n}</pre>' +
         '<p class="wire-diff-label">2. Invocation (_meta + HTTP header)</p>' +
         '<pre>Mcp-Known-Tags: <span class="hl">tools/list=L1</span>\n\n"_meta": {\n  <span class="hl">"io.modelcontextprotocol/knownTags"</span>: { "tools/list": "L1" }\n}</pre>' +
-        '<p class="wire-diff-label">3. Stale hint / HTTP 409 (-32030)</p>' +
-        '<pre><span class="hl-bad">"staleTags"</span>: { "tools/list": "L1" }</pre>' +
+        '<p class="wire-diff-label">3. Accepted result or rejection</p>' +
+        '<pre>result._meta:\n  <span class="hl">"io.modelcontextprotocol/staleMethods": ["tools/list"]</span>\n\nerror.code: -32030\nerror.data:\n  <span class="hl-bad">"staleMethods": ["tools/list"]</span></pre>' +
       '</div>' +
       '<div class="wire-diff-col">' +
-        '<h3>Option B: Leaf primitive tags <span class="decision-card-tag">Descriptor</span></h3>' +
+        '<h3>Option B: Per-primitive tags <span class="decision-card-tag">Descriptor</span></h3>' +
         '<p class="wire-diff-label">1. Discovery (tools/list)</p>' +
         '<pre>{\n  "ttlMs": 300000,\n  "tools": [{ "name": "' + tool + '", <span class="hl">"tag": "' + tOld + '"</span> }]\n}</pre>' +
         '<p class="wire-diff-label">2. Invocation (_meta + HTTP header)</p>' +
         '<pre>Mcp-Primitive-Tag: <span class="hl">' + tOld + '</span>\n\n"_meta": {\n  <span class="hl">"io.modelcontextprotocol/primitiveTag"</span>: "' + tOld + '"\n}</pre>' +
-        '<p class="wire-diff-label">3. Stale hint / HTTP 409 (-32030)</p>' +
-        '<pre><span class="hl-bad">"stale"</span>: { "methods": ["tools/list"], "tag": "' + tOld + '" }</pre>' +
+        '<p class="wire-diff-label">3. Accepted result or rejection</p>' +
+        '<pre>result._meta:\n  <span class="hl">"io.modelcontextprotocol/stale": true</span>\n\nerror.code: <span class="hl-bad">-32030</span>\nNo error.data required.</pre>' +
       '</div>';
   }
 
@@ -2506,18 +2496,18 @@ details.wire-details[open] summary::before {
     var topoMap = {
       single: {
         svg: renderSingleServerSvg(t),
-        howItHappens: 'The client reuses a cached list within <code>ttlMs</code> or invokes optimistically from a saved startup cache while the server replaces <code>v1</code> with <code>v2</code> in place.',
-        whyHard: 'Because <code>v1</code> is overwritten in place and arguments still pass <code>v2</code> schema validation, neither side sees that the contract changed.'
+        howItHappens: 'The client uses a saved list while the server updates from <code>v1</code> to <code>v2</code>.',
+        whyHard: 'The server no longer has <code>v1</code>. The arguments pass validation under <code>v2</code>, so the server sees no error.'
       },
       rolling: {
         svg: renderRollingLbSvg(t),
-        howItHappens: '<code>tools/list</code> lands on Pod A (<code>v1</code>), and the subsequent <code>tools/call</code> routes to Pod B (<code>v2</code>) behind the same endpoint &mdash; while any open <code>subscriptions/<wbr>listen</code> stream stays pinned to Pod A until drain.',
+        howItHappens: 'Pod A answers <code>tools/list</code> with <code>v1</code>. Pod B handles <code>tools/call</code> using <code>v2</code>. The client may still be listening for changes on Pod A.',
         whyHard: t.rollingWhyHard
       },
       gateway: {
         svg: renderGatewaySvg(t),
-        howItHappens: 'A proxy or gateway caches and merges tools from independent backends. Backend B deploys <code>v2</code> while the proxy still advertises Backend B&rsquo;s cached <code>v1</code> list.',
-        whyHard: 'Even a client with zero caching still gets <code>v1</code> from the proxy until the proxy refreshes Backend B, and Backend B cannot tell from valid arguments alone which definition the caller used.'
+        howItHappens: 'A gateway combines lists from several backends. Backend B updates to <code>v2</code> while the gateway still advertises <code>v1</code>.',
+        whyHard: 'Even a client that fetches a fresh list gets <code>v1</code> until the gateway updates its own cache.'
       }
     };
     var activeTopo = topoMap[state.topo];
@@ -2525,19 +2515,18 @@ details.wire-details[open] summary::before {
       '<div class="diagram-wrap">' + activeTopo.svg + '</div>' +
       '<div class="row-captions">' +
         '<p class="caption-item"><strong>How it happens:</strong> ' + activeTopo.howItHappens + '</p>' +
-        '<p class="caption-item"><strong>Why refreshing falls short:</strong> ' + activeTopo.whyHard + '</p>' +
+        '<p class="caption-item"><strong>Why it matters:</strong> ' + activeTopo.whyHard + '</p>' +
       '</div>';
 
     /* Tab 2: Option A */
     document.getElementById('base-intro').innerHTML =
-      'Client cached <code>L1</code>, server updated <code>' + esc(sol.changedTool) + '</code> (<code>' + esc(sol.changedEdit) + '</code>) to <code>L2</code>, and the client calls <code>' + esc(sol.changedCall) + '</code> echoing <code>L1</code>.';
+      'The client prepared <code>' + esc(sol.changedCall) + '</code> using <code>L1</code>. The server has since changed the tool: <code>' + esc(sol.changedEdit) + '</code>.';
     document.getElementById('base-svg-wrap').innerHTML = renderBaseSvg(sol, state.mode);
     document.getElementById('wire-excerpts-list').innerHTML = renderWireList(sol, state.mode);
 
     /* Tab 3: Option B */
     document.getElementById('b-pure-code').textContent = sol.t2old + ' → ' + sol.t2new;
     document.getElementById('b-comp-code').textContent = 'L1:' + sol.t1;
-    document.getElementById('b-stale-tag').textContent = 'L1:' + sol.t1;
     document.getElementById('wire-btn-added').textContent = 'Tool added (L1:' + sol.t1 + ')';
     document.getElementById('anatomy-svg-wrap').innerHTML = renderAnatomySvg(sol);
     renderMechanicsTable(sol);
