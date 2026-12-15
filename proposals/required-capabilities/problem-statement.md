@@ -13,7 +13,7 @@ This SEP adds the tool's requirements to the list.
 
 An interactive version of this problem statement, with a sequence diagram you
 can switch between scenarios, is in
-[required-capabilities-explainer.html](required-capabilities-explainer.html).
+[problem-statement.html](problem-statement.html).
 
 ## Scenarios
 
