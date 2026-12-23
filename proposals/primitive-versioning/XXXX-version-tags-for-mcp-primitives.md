@@ -171,6 +171,8 @@ Servers **MAY** include `versionTag` on individual `Tool`, `Prompt`, `Resource`,
 | `Resource` | `resources/list` | `uri`, `name`, `title`, `description`, `mimeType`, `annotations` (excluding `lastModified`), and item-level `_meta` (including `_meta.ui`) | `Resource.versionTag`, `size`, `annotations.lastModified`, `icons` |
 | `ResourceTemplate` | `resources/templates/list` | `uriTemplate`, `name`, `title`, `description`, `mimeType`, `annotations` (excluding `lastModified`), and item-level `_meta` | `ResourceTemplate.versionTag`, `annotations.lastModified`, `icons` |
 
+Servers **MAY** vary definitions and their version tags based on request context, including protocol version, client capabilities, authorization and request selectors.
+
 If a covered field changes, the server **MUST** change the descriptor's `versionTag`. Servers may also change version tags to reflect catalog membership or conventions shared by multiple primitives. Server-wide `instructions` are outside the scope of this proposal.
 
 #### Version Tag Format and Comparison
@@ -184,8 +186,6 @@ Clients **MUST** treat version tags as opaque strings and compare them byte for 
 Servers **SHOULD** generate version tags deterministically. Replicas serving the same definition in the same request context (including authorization and selectors) should agree on the version tag regardless of transport framing or compression.
 
 Servers **MAY** use individual or compound version tags. Only the issuer interprets their parts. Servers that hash descriptors **SHOULD** use canonical JSON (such as [RFC 8785 JCS](https://www.rfc-editor.org/rfc/rfc8785.html)) and treat an omitted `_meta` like an empty object.
-
-Clients **SHOULD** send consistent `io.modelcontextprotocol/clientCapabilities` when listing and invoking a primitive. Where possible, servers **SHOULD** avoid varying version tags based on capabilities that apply only to one request.
 
 #### Cache Scope and Lifetime
 
