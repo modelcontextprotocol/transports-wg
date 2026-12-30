@@ -5,7 +5,7 @@
 - **Created**: 2026-12-18
 - **Author(s)**: Kurtis Van Gent (@kurtisvg), Gabriel Zimmerman (@gjz22)
 - **Sponsor**: None
-- **PR**: https://github.com/modelcontextprotocol/transports-wg/pull/{NUMBER}
+- **PR**: https://github.com/modelcontextprotocol/transports-wg/pull/87
 - **Supersedes**: [Required Capabilities for Tools (transports-wg #31)](https://github.com/modelcontextprotocol/transports-wg/pull/31)
 - **Related**: [SEP-2127](https://github.com/modelcontextprotocol/modelcontextprotocol/blob/main/seps/2127-mcp-server-cards.md), [SEP-2133](https://github.com/modelcontextprotocol/modelcontextprotocol/blob/main/seps/2133-extensions.md), [SEP-2484](https://github.com/modelcontextprotocol/modelcontextprotocol/blob/main/seps/2484-conformance-tests-required-for-final-seps.md), [SEP-2575](https://github.com/modelcontextprotocol/modelcontextprotocol/blob/main/seps/2575-stateless-mcp.md), [SEP-2640](https://github.com/modelcontextprotocol/modelcontextprotocol/blob/main/seps/2640-skills-extension.md), [SEP-2663](https://github.com/modelcontextprotocol/modelcontextprotocol/blob/main/seps/2663-tasks-extension.md), [SEP-3392](https://github.com/modelcontextprotocol/modelcontextprotocol/blob/main/seps/3392-extension-lifecycle.md), [SEP-3415](https://github.com/modelcontextprotocol/modelcontextprotocol/blob/main/seps/3415-events-extension.md)
 
