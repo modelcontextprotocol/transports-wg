@@ -1,20 +1,22 @@
-# SEP-0000: Clarifying Extension Advertisement
+# SEP-XXXX: Clarifying Extension Advertisement
 
+- **Status**: Draft
 - **Type**: Standards Track
 - **Created**: 2026-12-18
 - **Author(s)**: Kurtis Van Gent (@kurtisvg), Gabriel Zimmerman (@gjz22)
 - **Sponsor**: None
-- **PR**: https://github.com/modelcontextprotocol/modelcontextprotocol/pull/{NUMBER}
-- **Related**: [SEP-2127](./2127-mcp-server-cards.md), [SEP-2133](./2133-extensions.md), [SEP-2484](./2484-conformance-tests-required-for-final-seps.md), [SEP-2575](./2575-stateless-mcp.md), [SEP-2640](./2640-skills-extension.md), [SEP-2663](./2663-tasks-extension.md), [SEP-3392](./3392-extension-lifecycle.md), [SEP-3415](./3415-events-extension.md)
+- **PR**: https://github.com/modelcontextprotocol/transports-wg/pull/{NUMBER}
+- **Supersedes**: [Required Capabilities for Tools (transports-wg #31)](https://github.com/modelcontextprotocol/transports-wg/pull/31)
+- **Related**: [SEP-2127](https://github.com/modelcontextprotocol/modelcontextprotocol/blob/main/seps/2127-mcp-server-cards.md), [SEP-2133](https://github.com/modelcontextprotocol/modelcontextprotocol/blob/main/seps/2133-extensions.md), [SEP-2484](https://github.com/modelcontextprotocol/modelcontextprotocol/blob/main/seps/2484-conformance-tests-required-for-final-seps.md), [SEP-2575](https://github.com/modelcontextprotocol/modelcontextprotocol/blob/main/seps/2575-stateless-mcp.md), [SEP-2640](https://github.com/modelcontextprotocol/modelcontextprotocol/blob/main/seps/2640-skills-extension.md), [SEP-2663](https://github.com/modelcontextprotocol/modelcontextprotocol/blob/main/seps/2663-tasks-extension.md), [SEP-3392](https://github.com/modelcontextprotocol/modelcontextprotocol/blob/main/seps/3392-extension-lifecycle.md), [SEP-3415](https://github.com/modelcontextprotocol/modelcontextprotocol/blob/main/seps/3415-events-extension.md)
 
 ## Abstract
 
 This SEP makes extension capability advertisement mandatory and bidirectional for future revisions of the Model Context Protocol (`docs/specification/draft/`). Today, the core specification says peers can negotiate optional extensions without requiring them to advertise every extension they enable. It also refers to a single settings object per extension, leaves per-request scoping of `clientCapabilities` unclear, omits response-level confirmation of active extensions, and leaves Experimental and Beta `revision` mismatch handling non-normative.
 
-This proposal amends [SEP-2133](./2133-extensions.md) and [SEP-3392](./3392-extension-lifecycle.md) with five rules for the adopting protocol revision and later:
+This proposal amends [SEP-2133](https://github.com/modelcontextprotocol/modelcontextprotocol/blob/main/seps/2133-extensions.md) and [SEP-3392](https://github.com/modelcontextprotocol/modelcontextprotocol/blob/main/seps/3392-extension-lifecycle.md) with five rules for the adopting protocol revision and later:
 
 1. Any client or server that enables an extension for MCP JSON-RPC interactions **MUST** advertise it in `capabilities.extensions`.
-2. Clients **MUST** include every active capability in `_meta["io.modelcontextprotocol/clientCapabilities"]` (both core capabilities and `extensions`) on every request, regardless of whether that request is specific to that capability or extension or not.
+2. Clients **MUST** include every enabled capability in `_meta["io.modelcontextprotocol/clientCapabilities"]` (both core capabilities and `extensions`) on every request, regardless of whether that request is specific to that capability or extension or not.
 3. Servers **MUST** echo active extensions in `result._meta["io.modelcontextprotocol/serverCapabilities"].extensions` whenever at least one extension is active for a response.
 4. Extension specifications **MUST** define separate client and server settings schemas, and senders **MUST NOT** include opposite-role properties.
 5. Peers **MUST NOT** assume extension support unless the other party advertises a matching effective `revision`.
@@ -25,13 +27,13 @@ The current specification leaves five gaps in extension negotiation:
 
 1. **No normative advertisement requirement:** `versioning.mdx#extension-negotiation` says peers "can negotiate support for optional extensions" without requiring advertisement. Extension specs have diverged: `tasks` expects bilateral advertisement, `events` says clients "may declare" it, and `skills` specifies only server advertisement.
 2. **Ambiguous settings ownership:** `versioning.mdx` and `docs/extensions/overview.mdx` refer to a single "settings object" per extension, leaving implementers to guess when one role has settings and the other does not.
-3. **Unclear per-request capability scoping:** `basic/index.mdx` describes `io.modelcontextprotocol/clientCapabilities` as "Client capabilities relevant to this request." Implementers cannot tell whether to include capabilities only on methods tied to them (such as `skills/list`) or on all requests (such as `tools/list`, `resources/list`, and `server/discover`). If omitted on `tools/list`, servers cannot hide fallback tools, attach UI metadata, or filter tools that require elicitation.
+3. **Unclear per-request capability scoping:** `basic/index.mdx` describes `io.modelcontextprotocol/clientCapabilities` as "Client capabilities relevant to this request." Implementers cannot tell whether to include capabilities only on methods tied to them (such as `skills/list`) or on all requests (such as `tools/list`, `resources/list`, and `server/discover`). If omitted on `tools/list`, servers cannot hide fallback tools, attach UI metadata, or filter tools that require elicitation. For example, the [MCP Apps specification](https://github.com/modelcontextprotocol/ext-apps/blob/main/specification/draft/apps.mdx) says servers **SHOULD** check client capabilities before registering UI-enabled tools. Without `initialize`, a server can only do this for `tools/list` if the client declares `io.modelcontextprotocol/ui` on that request, even though the request is not specific to MCP Apps.
 4. **No response-level signal of active extensions:** Because `server/discover` is optional for core calls and load-balanced fleets roll out updates unevenly, a client sending an extension on `tools/list` or `tools/call` cannot tell whether the server applied it or silently reverted to core behavior.
-5. **Non-normative revision handling:** [SEP-3392](./3392-extension-lifecycle.md) recommends a `revision` string for Experimental and Beta breaking changes (`SHOULD` / `SHOULD NOT`), but servers cannot detect client revision mismatches unless clients advertise the extension.
+5. **Non-normative revision handling:** [SEP-3392](https://github.com/modelcontextprotocol/modelcontextprotocol/blob/main/seps/3392-extension-lifecycle.md) recommends a `revision` string for Experimental and Beta breaking changes (`SHOULD` / `SHOULD NOT`), but servers cannot detect client revision mismatches unless clients advertise the extension.
 
 ### Evidence from the Skills extension
 
-The Skills extension (`io.modelcontextprotocol/skills`, [SEP-2640](./2640-skills-extension.md)) defines only server advertisement (`capabilities.extensions["io.modelcontextprotocol/skills"]`, with optional `directoryRead: true`) and shows `"io.modelcontextprotocol/clientCapabilities": {}` in `modelcontextprotocol/ext-skills` (`specification/beta/skills.mdx`).
+The Skills extension (`io.modelcontextprotocol/skills`, [SEP-2640](https://github.com/modelcontextprotocol/modelcontextprotocol/blob/main/seps/2640-skills-extension.md)) defines only server advertisement (`capabilities.extensions["io.modelcontextprotocol/skills"]`, with optional `directoryRead: true`) and shows `"io.modelcontextprotocol/clientCapabilities": {}` in `modelcontextprotocol/ext-skills` (`specification/beta/skills.mdx`).
 
 In the `evalstate/mcp-clients` dataset (through 2026-12-09, 45,922 raw records), clients advertise `io.modelcontextprotocol/skills` anyway, inconsistently:
 
@@ -48,7 +50,7 @@ The 80 clients include Claude.ai, GitHub Copilot, VS Code Agent Host, OpenCode, 
 
 The key words **MUST**, **MUST NOT**, **REQUIRED**, **SHALL**, **SHALL NOT**, **SHOULD**, **SHOULD NOT**, **RECOMMENDED**, **MAY**, and **OPTIONAL** in this document are to be interpreted as described in [BCP 14](https://www.rfc-editor.org/info/bcp14) ([RFC 2119](https://datatracker.ietf.org/doc/html/rfc2119), [RFC 8174](https://datatracker.ietf.org/doc/html/rfc8174)).
 
-**Scope:** Every requirement below applies strictly to the protocol revision that adopts this SEP (currently `docs/specification/draft/`) and later. Published revisions (`2026-07-28`, `2025-11-25`, and earlier) are unchanged. This SEP amends [SEP-2133](./2133-extensions.md) and [SEP-3392](./3392-extension-lifecycle.md) §Identifiers and compatibility.
+**Scope:** Every requirement below applies strictly to the protocol revision that adopts this SEP (currently `docs/specification/draft/`) and later. Published revisions (`2026-07-28`, `2025-11-25`, and earlier) are unchanged. This SEP amends [SEP-2133](https://github.com/modelcontextprotocol/modelcontextprotocol/blob/main/seps/2133-extensions.md) and [SEP-3392](https://github.com/modelcontextprotocol/modelcontextprotocol/blob/main/seps/3392-extension-lifecycle.md) §Identifiers and compatibility.
 
 ### 1. Mandatory Bilateral Advertisement
 
@@ -57,18 +59,20 @@ Every client and server that enables an extension for MCP JSON-RPC interactions 
 - **Clients** **MUST** advertise enabled extensions in `_meta["io.modelcontextprotocol/clientCapabilities"].extensions`.
 - **Servers** **MUST** advertise enabled extensions in `server/discover` (`result.capabilities.extensions`) and echo active extensions in `result._meta["io.modelcontextprotocol/serverCapabilities"].extensions` (see §3).
 - **Placement and types:** Implementations **MUST** place extension identifiers under `capabilities.extensions` and **MUST NOT** place them directly under `capabilities` or under `capabilities.experimental`. Keys **MUST** follow the [`_meta` key naming rules](https://modelcontextprotocol.io/specification/draft/basic/index#_meta) with a mandatory prefix, and every value **MUST** be an `ExtensionSettings` JSON object.
-- **Enabled-only:** Per [SEP-2133](./2133-extensions.md), extensions are disabled by default. Implementations **MUST NOT** advertise an extension that is disabled by configuration or policy for the target peer or request.
-- **Promotion to Core:** Per [SEP-3392](./3392-extension-lifecycle.md), once an extension moves into the core specification in revision `R`, requests declaring `R` or later use core behavior unconditionally without requiring extension advertisement.
-- **Pre-connection HTTP/OAuth extensions:** Extensions whose bootstrap runs over HTTP or OAuth discovery metadata (`WWW-Authenticate`, RFC 9728 / RFC 8414, `.well-known`) **MAY** complete pre-connection bootstrap prior to `server/discover`. Pure out-of-band HTTP consumers that never issue MCP JSON-RPC requests (such as catalog crawlers fetching `io.modelcontextprotocol/server-card`, [SEP-2127](./2127-mcp-server-cards.md)) have no JSON-RPC capability requirement.
+- **Enabled-only:** Per [SEP-2133](https://github.com/modelcontextprotocol/modelcontextprotocol/blob/main/seps/2133-extensions.md), extensions are disabled by default. Implementations **MUST NOT** advertise an extension that is disabled by configuration or policy for the target peer or request.
+- **Promotion to Core:** Per [SEP-3392](https://github.com/modelcontextprotocol/modelcontextprotocol/blob/main/seps/3392-extension-lifecycle.md), once an extension moves into the core specification in revision `R`, requests declaring `R` or later use core behavior unconditionally without requiring extension advertisement.
+- **Pre-connection HTTP/OAuth extensions:** Extensions whose bootstrap runs over HTTP or OAuth discovery metadata (`WWW-Authenticate`, RFC 9728 / RFC 8414, `.well-known`) **MAY** complete pre-connection bootstrap prior to `server/discover`. Pure out-of-band HTTP consumers that never issue MCP JSON-RPC requests (such as catalog crawlers fetching `io.modelcontextprotocol/server-card`, [SEP-2127](https://github.com/modelcontextprotocol/modelcontextprotocol/blob/main/seps/2127-mcp-server-cards.md)) have no JSON-RPC capability requirement.
 
 ### 2. Per-Request `clientCapabilities` and Caching
 
 This scoping rule applies uniformly to all `io.modelcontextprotocol/clientCapabilities`—both core capabilities (such as `elicitation`) and `extensions`:
 
 - For a given configuration and peer, a client **MUST** send the same set of enabled capabilities in `_meta["io.modelcontextprotocol/clientCapabilities"]` on **every request**, regardless of whether that request is specific to that capability or extension or not (including `server/discover`, `tools/list`, `resources/list`, `resources/templates/list`, `prompts/list`, `resources/read`, `prompts/get`, `completion/complete`, `subscriptions/listen`, `tools/call`, and extension-defined methods).
-- A client **MAY** omit a capability on a specific request only to disable that feature for that request (for example, a headless subagent disabling `elicitation`, `io.modelcontextprotocol/ui`, or `io.modelcontextprotocol/tasks`, or an unauthenticated probe with extensions disabled). Servers **MUST** treat omitted capabilities as unsupported for that request.
+- Clients **MUST NOT** vary `clientCapabilities` based on the request method, the target tool, or whether a capability appears relevant to the request. A client therefore cannot declare support for a capability on one method but not on another.
+- A client **MAY** omit a capability only when the context issuing the request cannot support it or has it disabled (for example, a headless subagent without `elicitation`, `io.modelcontextprotocol/ui`, or `io.modelcontextprotocol/tasks`, or an unauthenticated probe with extensions disabled), and **MUST** then omit it from every request issued from that context. Servers **MUST** treat omitted capabilities as unsupported for that request.
+- Clients **MAY** advertise different extensions to different servers. For example, a client can advertise an organization's private extensions only to that organization's servers.
 - Clients **MUST** keep `clientCapabilities` identical across all pages of a paginated list (`cursor`) and across all retries of a Multi Round-Trip Request (`inputResponses` / `requestState`).
-- **Caching (`caching.mdx`):** Clients and MCP-aware caches **MUST** include `io.modelcontextprotocol/protocolVersion` and canonicalized `io.modelcontextprotocol/clientCapabilities` in the cache key alongside `(method, params)` and **MUST NOT** serve a cached entry when either differs. Servers that vary a cacheable response based on `clientCapabilities` or per-peer policy **MUST** set `cacheScope` to `"private"`.
+- **Caching (`caching.mdx`):** Clients and MCP-aware caches **MUST** include `io.modelcontextprotocol/protocolVersion` and canonicalized `io.modelcontextprotocol/clientCapabilities` in the cache key alongside `(method, params)` and **MUST NOT** serve a cached entry when either differs. Varying a response on `clientCapabilities` does not by itself require `cacheScope: "private"`, because those capabilities are part of the cache key. Servers **MUST** set `cacheScope` to `"private"` when the response depends on the authenticated user or authorization context.
 
 ### 3. Per-Response Active `serverCapabilities`
 
@@ -92,7 +96,7 @@ Every extension specification **MUST** define separate client and server setting
 
 `revision` is a reserved optional `string` property on `ExtensionSettings`.
 
-- **Stable extensions:** Behavior follows the core protocol revision declared on the request ([SEP-3392](./3392-extension-lifecycle.md)). Both peers **MUST** still advertise the extension in `capabilities.extensions`.
+- **Stable extensions:** Behavior follows the core protocol revision declared on the request ([SEP-3392](https://github.com/modelcontextprotocol/modelcontextprotocol/blob/main/seps/3392-extension-lifecycle.md)). Both peers **MUST** still advertise the extension in `capabilities.extensions`.
 - **Experimental and Beta extensions:**
   - Any breaking change under the same identifier **MUST** define or increment a distinct `revision` string in both client and server settings schemas (amending SEP-3392's `SHOULD`).
   - An absent `revision` denotes the **initial revision**. Together, an explicit string or absent `revision` forms the **effective revision**.
@@ -164,7 +168,7 @@ Client advertises both `skills` (`{}`) and `ui` on `tools/list`:
 }
 ```
 
-Server supports `skills` (not `ui`), hides fallback skill tools, echoes only the active extension in `_meta["io.modelcontextprotocol/serverCapabilities"]`, and sets `cacheScope: "private"`:
+Server supports `skills` (not `ui`), hides fallback skill tools, echoes only the active extension in `_meta["io.modelcontextprotocol/serverCapabilities"]`, and sets `cacheScope: "public"` because the list varies by capability but not by user:
 
 ```json
 {
@@ -187,7 +191,7 @@ Server supports `skills` (not `ui`), hides fallback skill tools, echoes only the
       }
     },
     "ttlMs": 300000,
-    "cacheScope": "private"
+    "cacheScope": "public"
   }
 }
 ```
@@ -216,23 +220,28 @@ Server supports `skills` (not `ui`), hides fallback skill tools, echoes only the
 
 When accepted, the implementation PR updates:
 
-| File                                                                 | Summary of edits                                                                                                                                                                                                                                     |
-| -------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `docs/specification/draft/basic/versioning.mdx`                      | Qualify `server/discover` optionality for extension methods and replace `## Extension Negotiation` with §§1–5 above.                                                                                                                                 |
-| `docs/specification/draft/basic/index.mdx`                           | Update `clientCapabilities` to `"Client capabilities active for this request"` in **both** `_meta` tables (lines 355 and 378). Add `io.modelcontextprotocol/serverCapabilities` to reserved keys and per-response fields, plus normative paragraphs. |
-| `docs/specification/draft/server/utilities/caching.mdx`              | Add `protocolVersion` and canonicalized `clientCapabilities` to `## Cache Key`. Require `cacheScope: "private"` when varying on `clientCapabilities` or per-peer policy.                                                                             |
-| `docs/specification/draft/server/discover.mdx`                       | Add extension negotiation to `## When to Call`, noting that a cached `DiscoverResult` or in-band `_meta["io.modelcontextprotocol/serverCapabilities"]` satisfies the prerequisite.                                                                   |
-| `schema/draft/schema.ts` (+ generated `schema.json`, `schema.mdx`)   | Add `ExtensionSettings` and `ResultMetaObject["io.modelcontextprotocol/serverCapabilities"]`. Update JSDoc on `RequestMetaObject`, `ClientCapabilities.extensions`, `ServerCapabilities.extensions`, and `MissingRequiredClientCapabilityError`.     |
-| `docs/extensions/overview.mdx` (+ `skills`, `events`, `auth` guides) | Require separate role schemas and fallback docs in `### Requirements`. Align `### Evolution` and `## Negotiation` with §§1–5.                                                                                                                        |
-| `docs/specification/draft/changelog.mdx`                             | Add release changelog entry.                                                                                                                                                                                                                         |
+| File                                                                 | Summary of edits                                                                                                                                                                                                                                                                   |
+| -------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `docs/specification/draft/basic/versioning.mdx`                      | Qualify `server/discover` optionality for extension methods and replace `## Extension Negotiation` with §§1–5 above.                                                                                                                                                               |
+| `docs/specification/draft/basic/index.mdx`                           | Update `clientCapabilities` to `"All capabilities the client has enabled, regardless of the request method"` in **both** `_meta` tables (lines 355 and 378). Add `io.modelcontextprotocol/serverCapabilities` to reserved keys and per-response fields, plus normative paragraphs. |
+| `docs/specification/draft/server/utilities/caching.mdx`              | Add `protocolVersion` and canonicalized `clientCapabilities` to `## Cache Key`. Clarify that varying on `clientCapabilities` alone does not require `cacheScope: "private"`, and require `"private"` when varying on the authenticated user or authorization context.              |
+| `docs/specification/draft/server/discover.mdx`                       | Add extension negotiation to `## When to Call`, noting that a cached `DiscoverResult` or in-band `_meta["io.modelcontextprotocol/serverCapabilities"]` satisfies the prerequisite.                                                                                                 |
+| `schema/draft/schema.ts` (+ generated `schema.json`, `schema.mdx`)   | Add `ExtensionSettings` and `ResultMetaObject["io.modelcontextprotocol/serverCapabilities"]`. Update JSDoc on `RequestMetaObject`, `ClientCapabilities.extensions`, `ServerCapabilities.extensions`, and `MissingRequiredClientCapabilityError`.                                   |
+| `docs/extensions/overview.mdx` (+ `skills`, `events`, `auth` guides) | Require separate role schemas and fallback docs in `### Requirements`. Align `### Evolution` and `## Negotiation` with §§1–5.                                                                                                                                                      |
+| `docs/specification/draft/changelog.mdx`                             | Add release changelog entry.                                                                                                                                                                                                                                                       |
 
 ## Rationale
 
+### Existing Practice
+
+This SEP largely writes down what implementations already do. [SEP-2575](https://github.com/modelcontextprotocol/modelcontextprotocol/blob/main/seps/2575-stateless-mcp.md) says a client **MUST** "specify its capabilities on every request", and the MCP SDKs let a client set its capabilities once and apply them to every request. There are some variances: the C# SDK's Tasks helpers add the Tasks capability only to `tools/call`, `tasks/get`, `tasks/update`, and `tasks/cancel` requests. Under this SEP, they would declare it on every request.
+
 ### Alternatives Considered
 
+- **Method-scoped `clientCapabilities`:** Each request would declare only the capabilities relevant to its method. The key implication of rejecting this is that a client cannot support a capability on one method but not on another. We accept that limit because clients cannot predict which core methods a server adapts (`skills`, `ui`, `tasks`, and `elicitation` can all affect `tools/list`, `tools/call`, `server/discover`, or `subscriptions/listen`). `elicitation.mdx` already requires declaration on each request, and SDKs and clients have already adopted this interpretation.
+- **Required capabilities as tool annotations ([transports-wg #31](https://github.com/modelcontextprotocol/transports-wg/pull/31)):** Servers would list every tool and annotate each one with the capabilities it requires, leaving clients to filter. This has real advantages: one tool list can be cached for all clients, clients see unavailable tools and choose how to present them, and clients disclose fewer capabilities. It was rejected because it covers only tools, not other core methods. It also cannot tailor a tool's definition to the client (as MCP Apps does), and every client would have to implement matching. Servers can already adapt lists using the capabilities that SDKs send on every request.
 - **`SHOULD` instead of `MUST` for advertisement:** Rejected because servers still could not distinguish a non-supporting client from a compliant client that omitted the extension, blocking tool-list adaptation and Beta `revision` checks.
 - **Allowing one-sided opt-out for client-initiated extensions:** Rejected because even read-only extensions like Skills benefit from server adaptation on core methods, and adding client advertisement later for a breaking Beta `revision` breaks deployed clients.
-- **Method-scoped `clientCapabilities`:** Rejected because clients cannot predict which core methods a server adapts (`skills`, `ui`, `tasks`, and `elicitation` can all affect `tools/list`, `tools/call`, `server/discover`, or `subscriptions/listen`). `elicitation.mdx` already requires declaration on each request.
 - **Full `ServerCapabilities` on every response vs. `server/discover` only vs. active-only `_meta["io.modelcontextprotocol/serverCapabilities"]`:** `server/discover` alone cannot detect silent fallback, rolling-deploy backend differences, or inline `tools/call` task creation. Repeating full `ServerCapabilities` on every response adds payload bloat and duplicates `DiscoverResult.capabilities`. Active-only intersection adds zero overhead when no extension applies and is computed deterministically in SDK middleware.
 - **Dedicated error code for revision mismatch:** Rejected because `MissingRequiredClientCapabilityError` (`-32021`) already carries `data.requiredCapabilities: ClientCapabilities`.
 
@@ -244,14 +253,14 @@ When accepted, the implementation PR updates:
 
 ## Security Implications
 
-- **Client fingerprinting:** Advertising active capabilities on every request widens passive fingerprinting. Extensions remain disabled by default. Clients **SHOULD** enable only extensions configured for the target server and **MAY** disable them on specific requests (such as unauthenticated probes).
+- **Client fingerprinting:** Advertising enabled capabilities on every request widens passive fingerprinting. Extensions remain disabled by default. Clients **SHOULD** enable only extensions configured for the target server and **MAY** disable them for specific contexts (such as unauthenticated probes), as described in §2.
 - **Capability spoofing:** Declarations are self-reported. Implementations **MUST NOT** treat extension advertisement as a trust or authorization signal, and servers **MUST NOT** relax authentication or authorization checks based on advertised extensions.
-- **Cache leakage:** Varying cacheable responses on `clientCapabilities` is protected by adding `protocolVersion` and `clientCapabilities` to the cache key (isolating shared-token subagents) and requiring `cacheScope: "private"` (preventing HTTP proxy sharing).
+- **Cache leakage:** Adding `protocolVersion` and `clientCapabilities` to the cache key prevents a response tailored to one capability set from being served to a client with another, including subagents that share a token. Responses that depend on the authenticated user or authorization context require `cacheScope: "private"`, which prevents sharing across authorization contexts.
 - **Error-based capability disclosure:** Disabled or unimplemented extensions return `-32601` (HTTP `404`), never `-32021`, and servers enforce authentication before capability validation.
 
 ## Reference Implementation
 
-We will link a working prototype before acceptance ([Prototype Requirements](https://modelcontextprotocol.io/community/sep-guidelines#prototype-requirements)) and complete reference implementation plus conformance tests before Final ([SEP-2484](./2484-conformance-tests-required-for-final-seps.md)):
+We will link a working prototype before acceptance ([Prototype Requirements](https://modelcontextprotocol.io/community/sep-guidelines#prototype-requirements)) and complete reference implementation plus conformance tests before Final ([SEP-2484](https://github.com/modelcontextprotocol/modelcontextprotocol/blob/main/seps/2484-conformance-tests-required-for-final-seps.md)):
 
 - **SDK prototype:** TBD
 - **Conformance scenario:** TBD (`modelcontextprotocol/conformance` scenario targeting `draft` and `sep-NNNN.yaml`)
@@ -260,7 +269,7 @@ We will link a working prototype before acceptance ([Prototype Requirements](htt
 
 Conformance scenarios targeting `draft` will verify observable wire requirements (editorial spec-author rules in §4 are recorded as editorial exclusions in `sep-NNNN.yaml`):
 
-1. Clients send consistent enabled `clientCapabilities` (core and `extensions`) across `server/discover`, `tools/list`, `tools/call`, and extension methods.
+1. Clients send identical enabled `clientCapabilities` (core and `extensions`) from the same context across `server/discover`, `tools/list`, `tools/call`, and extension methods.
 2. Servers advertise enabled extensions in `server/discover` and echo only mutually negotiated extensions in `result._meta["io.modelcontextprotocol/serverCapabilities"].extensions`.
 3. Extensions appear only under `capabilities.extensions` (never top-level or `experimental`), and senders omit opposite-role properties.
 4. Error matrix checks verify every error path:
@@ -270,9 +279,9 @@ Conformance scenarios targeting `draft` will verify observable wire requirements
    - `server/discover` never fails with `-32021` on a revision mismatch.
    - An unrelated extension mismatch does not fail another extension's method.
 5. Receivers ignore unrecognized identifiers and opposite-role properties. Clients tolerate malformed `ServerCapabilities.extensions` without failing discovery.
-6. Cache isolation: capability-varied `tools/list` sets `cacheScope: "private"`, and clients do not reuse cached entries under the same token when `clientCapabilities` changes.
+6. Cache isolation: clients do not reuse cached entries when `clientCapabilities` changes, even under the same token. `tools/list` responses that vary by authenticated user set `cacheScope: "private"`.
 
 ## Open Questions
 
-1. **Multi-revision Beta coexistence without a new identifier:** Single-string `revision` works as a mismatch circuit-breaker while dual-revision coexistence uses a new identifier (`-v2`) per [SEP-3392](./3392-extension-lifecycle.md). Do any Beta working groups need a server-side `supportedRevisions: string[]` mechanism to avoid flag-day cutovers under one identifier?
+1. **Multi-revision Beta coexistence without a new identifier:** Single-string `revision` works as a mismatch circuit-breaker while dual-revision coexistence uses a new identifier (`-v2`) per [SEP-3392](https://github.com/modelcontextprotocol/modelcontextprotocol/blob/main/seps/3392-extension-lifecycle.md). Do any Beta working groups need a server-side `supportedRevisions: string[]` mechanism to avoid flag-day cutovers under one identifier?
 2. **Non-extension fields in response `_meta["io.modelcontextprotocol/serverCapabilities"]`:** Should servers be permitted (`MAY`) to include non-extension `ServerCapabilities` (`tools`, `resources`, `prompts`, `completions`) in response `_meta`, or should response `_meta` restrict `serverCapabilities` strictly to negotiated `extensions`?
